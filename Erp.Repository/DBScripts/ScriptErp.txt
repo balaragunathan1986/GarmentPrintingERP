@@ -1999,3 +1999,5 @@ BEGIN
 
 END
 GO
+
+alter table quotation_master add [QuotationImagePath] [nvarchar](500) NULL
