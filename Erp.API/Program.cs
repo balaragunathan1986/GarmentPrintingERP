@@ -216,6 +216,9 @@ builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen();
 
 var app = builder.Build();
+var webRootPath = app.Environment.WebRootPath
+    ?? Path.Combine(app.Environment.ContentRootPath, "wwwroot");
+Directory.CreateDirectory(webRootPath);
 
 //  ✅ Swagger UI
 // Configure the HTTP request pipeline.
@@ -226,6 +229,7 @@ if (!app.Environment.IsProduction())
 }
 
 app.UseHttpsRedirection();
+app.UseStaticFiles();
 
 //  ✅ Important: enable authentication before authorization
 app.UseCors("AllowCORS");

@@ -1,5 +1,6 @@
 using Erp.Domain.DTO.ProductionAndLogistics;
 using Erp.Domain.Model;
+using System.ComponentModel.DataAnnotations;
 
 namespace Erp.Domain.Model.Production
 {
@@ -23,6 +24,8 @@ namespace Erp.Domain.Model.Production
         public Guid? Converted_Invoice_Id { get; set; }
         public DateTime? Converted_Date { get; set; }
         public string? Remarks { get; set; }
+        [MaxLength(500)]
+        public string? QuotationImagePath { get; set; }
         public List<QuotationDetailDTO> Quotation_Details { get; set; } = new();
     }
 }

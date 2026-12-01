@@ -61,6 +61,7 @@ namespace Erp.Repository.Implementation.Production
                     Converted_Invoice_Id = quotation.Converted_Invoice_Id,
                     Converted_Date = quotation.Converted_Date,
                     Remarks = quotation.Remarks,
+                    QuotationImagePath = quotation.QuotationImagePath,
                     Company_Name = company.Company_Name,
                     Supplier_Name = supplier.Supplier_Name
                 }).ToListAsync();
@@ -99,6 +100,7 @@ namespace Erp.Repository.Implementation.Production
                     Converted_Invoice_Id = master.Converted_Invoice_Id,
                     Converted_Date = master.Converted_Date,
                     Remarks = master.Remarks,
+                    QuotationImagePath = master.QuotationImagePath,
                     Company_Name = company.Company_Name,
                     Supplier_Name = supplier.Supplier_Name
                 }).FirstOrDefaultAsync();
@@ -170,7 +172,8 @@ namespace Erp.Repository.Implementation.Production
                     ApprovalStatus = string.IsNullOrWhiteSpace(model.ApprovalStatus) ? "Pending" : model.ApprovalStatus,
                     Validity_Days = model.Validity_Days,
                     Valid_Until = model.Quotation_Date?.Date.AddDays(model.Validity_Days),
-                    Remarks = model.Remarks
+                    Remarks = model.Remarks,
+                    QuotationImagePath = model.QuotationImagePath
                 };
 
                 await _dbContext.QuotationMaster.AddAsync(quotation);
@@ -231,6 +234,10 @@ namespace Erp.Repository.Implementation.Production
                 quotation.Validity_Days = model.Validity_Days;
                 quotation.Valid_Until = model.Quotation_Date?.Date.AddDays(model.Validity_Days);
                 quotation.Remarks = model.Remarks;
+                if (model.QuotationImagePath != null)
+                {
+                    quotation.QuotationImagePath = model.QuotationImagePath;
+                }
 
                 var existingDetails = await _dbContext.QuotationDetails
                     .Where(detail => detail.Quotation_Id == model.Quotation_Id && detail.DeletedAt == null)
@@ -285,6 +292,23 @@ namespace Erp.Repository.Implementation.Production
                 await transaction.RollbackAsync();
                 throw;
             }
+        }
+
+        public async Task<string?> UpdateImagePath(Guid quotationId, string? imagePath)
+        {
+            var quotation = await _dbContext.QuotationMaster.FirstOrDefaultAsync(item =>
+                item.Quotation_Id == quotationId && item.DeletedAt == null);
+
+            if (quotation == null)
+            {
+                throw new KeyNotFoundException("Quotation not found.");
+            }
+
+            var previousPath = quotation.QuotationImagePath;
+            quotation.QuotationImagePath = imagePath;
+            quotation.UpdatedAt = DateTime.UtcNow;
+            await _dbContext.SaveChangesAsync();
+            return previousPath;
         }
 
         public async Task<bool> Delete(Guid quotationId, string? deletedBy)

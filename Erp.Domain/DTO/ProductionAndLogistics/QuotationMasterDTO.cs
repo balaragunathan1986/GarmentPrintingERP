@@ -32,6 +32,8 @@ namespace Erp.Domain.DTO.ProductionAndLogistics
         [JsonPropertyName("convertedDate")]
         public DateTime? Converted_Date { get; set; }
         public string? Remarks { get; set; }
+        [MaxLength(500)]
+        public string? QuotationImagePath { get; set; }
 
         [NotMapped]
         public string? Supplier_Name { get; set; }
