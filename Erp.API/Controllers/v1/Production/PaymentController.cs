@@ -213,9 +213,19 @@ namespace Erp.API.Controllers.v1.Production
                     charge.Charge_Id == Guid.Empty
                     || charge.AddLessType is not ("+" or "-")
                     || charge.Percentage < 0
-                    || charge.Amount < 0))
+                    || decimal.Round(charge.Amount, 2, MidpointRounding.AwayFromZero) <= 0))
             {
-                return "Payment charges require a charge, a valid AddLessType, and non-negative percentage and amount.";
+                return "Payment charges require a charge, a valid AddLessType, a non-negative percentage, and a positive amount.";
+            }
+
+            if (payment.Charges.GroupBy(charge => charge.Charge_Id).Any(group => group.Count() > 1))
+            {
+                return "The same charge cannot be added more than once.";
+            }
+
+            if (payment.Charges.Count > 0 && !payment.Details.Any(detail => detail.PaidAmount > 0))
+            {
+                return "Enter a Pay Now amount for at least one invoice before adding a charge.";
             }
 
             return null;
