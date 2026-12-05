@@ -18,5 +18,6 @@ namespace Erp.Domain.DTO
         public string? Description { get; set; }
         public string? Barcode { get; set; }
         public string? Customer_Item_Code { get; set; }
+        public bool? IsActive { get; set; } = true;
     }
 }

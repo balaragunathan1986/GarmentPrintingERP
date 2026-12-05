@@ -2252,3 +2252,16 @@ REFERENCES [dbo].[joborder_details] ([JobOrder_Details_Id])
 
 
 ALTER TABLE [dbo].[Inward_Item] add [BalJobQty] [decimal](18, 3) NULL
+
+
+alter TABLE [Item] ADD IsActive bit 
+
+ALTER TABLE [dbo].[Item] ADD  DEFAULT ((0)) FOR [IsActive]
+GO
+
+
+
+
+alter TABLE [Bankdetails] ADD IsActive bit 
+
+ALTER TABLE [dbo].[Bankdetails] ADD  DEFAULT ((0)) FOR [IsActive]
