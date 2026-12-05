@@ -315,8 +315,13 @@ CREATE TABLE Inward_Item (
     Item_Id UNIQUEIDENTIFIER NOT NULL,
     Color_Id UNIQUEIDENTIFIER NOT NULL,
     Size_Id UNIQUEIDENTIFIER NOT NULL,
+    JobOrder_Details_Id UNIQUEIDENTIFIER NULL,
+    BalJobQty DECIMAL(18, 3) NULL,
     Quantity DECIMAL(18, 2) NOT NULL,
-    Remarks NVARCHAR(MAX) NULL
+    Remarks NVARCHAR(MAX) NULL,
+    CONSTRAINT [FK_Inward_Item_joborder_details]
+        FOREIGN KEY ([JobOrder_Details_Id])
+        REFERENCES [dbo].[JobOrder_Details] ([JobOrder_Details_Id])
 )
 End
 
