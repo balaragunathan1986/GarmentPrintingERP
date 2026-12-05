@@ -243,63 +243,111 @@ namespace Erp.Repository.Implementation.Purchase
             }
         }
 
+
         public async Task<PurchaseViewModel> Update(PurchaseViewModel model)
         {
-            await using var transaction = await _dbContext.Database.BeginTransactionAsync();
+            await using var transaction =
+                await _dbContext.Database.BeginTransactionAsync();
+
             try
             {
                 var source = model.Purchase_Master!;
-                var purchase = await _dbContext.PurchaseMaster.FirstOrDefaultAsync(item =>
-                    item.Purchase_Id == source.Purchase_Id && item.DeletedAt == null);
+
+                var purchase = await _dbContext.PurchaseMaster
+                    .FirstOrDefaultAsync(item =>
+                        item.Purchase_Id == source.Purchase_Id &&
+                        item.DeletedAt == null);
+
                 if (purchase == null)
                 {
-                    throw new KeyNotFoundException("Purchase record not found.");
+                    throw new KeyNotFoundException(
+                        "Purchase record not found.");
                 }
 
                 var now = DateTime.UtcNow;
+
+                // ==========================================
+                // UPDATE PURCHASE MASTER
+                // ==========================================
+
                 purchase.Purchase_No = source.Purchase_No;
-                purchase.Purchase_Date = source.Purchase_Date ?? purchase.Purchase_Date ?? now;
+                purchase.Purchase_Date =
+                    source.Purchase_Date ?? purchase.Purchase_Date ?? now;
+
                 purchase.Company_Id = source.Company_Id;
                 purchase.Supplier_Id = source.Supplier_Id;
                 purchase.Reference_No = source.Reference_No;
                 purchase.PaymentTerms_Id = source.PaymentTerms_Id;
+
                 purchase.Sub_Total = source.Sub_Total;
                 purchase.Discount_Amount = source.Discount_Amount;
                 purchase.Tax_Percent = source.Tax_Percent;
                 purchase.Tax_Amount = source.Tax_Amount;
                 purchase.Other_Charges = source.Other_Charges;
                 purchase.Net_Amount = source.Net_Amount;
+
                 purchase.Remarks = source.Remarks;
+
                 purchase.IsApproved = source.IsApproved;
                 purchase.ApprovedBy = source.ApprovedBy;
                 purchase.ApprovedAt = source.ApprovedAt;
+
                 purchase.IsClosed = source.IsClosed;
                 purchase.IsCancelled = source.IsCancelled;
+
                 purchase.UpdatedBy = source.UpdatedBy;
                 purchase.UpdatedAt = now;
 
+                // ==========================================
+                // GET EXISTING PURCHASE DETAILS
+                // ==========================================
+
                 var existingDetails = await _dbContext.PurchaseDetails
-                    .Where(detail => detail.Purchase_Id == purchase.Purchase_Id && detail.DeletedAt == null)
+                    .Where(detail =>
+                        detail.Purchase_Id == purchase.Purchase_Id &&
+                        detail.DeletedAt == null)
                     .ToListAsync();
 
+                // ==========================================
+                // GET EXISTING PURCHASE CHARGES
+                // ==========================================
+
                 var existingCharges = await _dbContext.PurchaseCharges
-                    .Where(charge => charge.Purchase_Id == purchase.Purchase_Id && charge.DeletedAt == null)
+                    .Where(charge =>
+                        charge.Purchase_Id == purchase.Purchase_Id &&
+                        charge.DeletedAt == null)
                     .ToListAsync();
 
                 var auditUser = source.UpdatedBy ?? purchase.CreatedBy;
+
+                // ==========================================
+                // UPDATE / INSERT / DELETE PURCHASE DETAILS
+                // ==========================================
+
                 UpdateDetails(
                     purchase.Purchase_Id,
                     existingDetails,
-                    model.Purchase_Details,
+                    model.Purchase_Details ?? Enumerable.Empty<PurchaseDetailDTO>(),
                     auditUser,
                     now);
+
+                // ==========================================
+                // UPDATE / INSERT / DELETE PURCHASE CHARGES
+                // ==========================================
+
                 UpdateCharges(
                     purchase.Purchase_Id,
                     existingCharges,
-                    model.Purchase_Charges,
+                    model.Purchase_Charges ?? Enumerable.Empty<PurchaseChargeDTO>(),
                     auditUser,
                     now);
+
+                // ==========================================
+                // SAVE CHANGES
+                // ==========================================
+
                 await _dbContext.SaveChangesAsync();
+
                 await transaction.CommitAsync();
 
                 return (await GetPurchase(purchase.Purchase_Id))!;
@@ -310,6 +358,7 @@ namespace Erp.Repository.Implementation.Purchase
                 throw;
             }
         }
+
 
         public async Task<bool> Delete(Guid purchaseId, string? deletedBy)
         {
@@ -366,6 +415,8 @@ namespace Erp.Repository.Implementation.Purchase
             }
         }
 
+
+
         private void UpdateDetails(
             Guid purchaseId,
             IReadOnlyCollection<PurchaseDetailDTO> existingDetails,
@@ -373,26 +424,56 @@ namespace Erp.Repository.Implementation.Purchase
             string? updatedBy,
             DateTime now)
         {
-            var existingById = existingDetails.ToDictionary(detail => detail.Purchase_Detail_Id);
-            var existingByRowId = existingDetails.ToDictionary(detail => detail.Id);
+            var existingById = existingDetails.ToDictionary(
+                detail => detail.Purchase_Detail_Id);
+
+            var existingByRowId = existingDetails.ToDictionary(
+                detail => detail.Id);
+
             var submittedIds = new HashSet<Guid>();
 
             foreach (var source in details)
             {
                 PurchaseDetailDTO detail;
-                var detailId = source.Purchase_Detail_Id;
-                if (detailId == Guid.Empty && source.Id > 0
-                    && existingByRowId.TryGetValue(source.Id, out var existingByRowIdDetail))
-                {
-                    detailId = existingByRowIdDetail.Purchase_Detail_Id;
-                }
 
-                if (detailId == Guid.Empty)
+                // ==========================================
+                // EXISTING PURCHASE ITEM
+                // ==========================================
+                if (source.Id > 0)
                 {
-                    if (source.Id > 0)
+                    // Find existing record using database ID
+                    if (!existingByRowId.TryGetValue(
+                        source.Id, out var existingRow))
                     {
-                        throw new KeyNotFoundException("Purchase detail record not found.");
+                        throw new KeyNotFoundException(
+                            $"Purchase detail record not found. Row ID: {source.Id}");
                     }
+
+                    var detailId = existingRow.Purchase_Detail_Id;
+
+                    // Validate duplicate submission
+                    if (!submittedIds.Add(detailId))
+                    {
+                        throw new InvalidOperationException(
+                            "Purchase detail was submitted more than once.");
+                    }
+
+                    // Find existing record using GUID
+                    if (!existingById.TryGetValue(detailId, out detail!))
+                    {
+                        throw new KeyNotFoundException(
+                            $"Purchase detail record not found. Detail ID: {detailId}");
+                    }
+
+                    // Preserve original database identifiers
+                    detail.UpdatedBy = updatedBy;
+                    detail.UpdatedAt = now;
+                }
+                else
+                {
+                    // ==========================================
+                    // NEW PURCHASE ITEM
+                    // ==========================================
 
                     detail = new PurchaseDetailDTO
                     {
@@ -401,24 +482,15 @@ namespace Erp.Repository.Implementation.Purchase
                         CreatedBy = updatedBy,
                         CreatedAt = now
                     };
+
                     _dbContext.PurchaseDetails.Add(detail);
                 }
-                else
-                {
-                    if (!submittedIds.Add(detailId))
-                    {
-                        throw new InvalidOperationException("A purchase detail was submitted more than once.");
-                    }
 
-                    if (!existingById.TryGetValue(detailId, out detail!))
-                    {
-                        throw new KeyNotFoundException("Purchase detail record not found.");
-                    }
+                // ==========================================
+                // COMMON FIELD ASSIGNMENTS
+                // ==========================================
 
-                    detail.UpdatedBy = updatedBy;
-                    detail.UpdatedAt = now;
-                }
-
+                detail.Purchase_Id = purchaseId;
                 detail.Item_Id = source.Item_Id;
                 detail.UOM_Id = source.UOM_Id;
                 detail.Size_Id = source.Size_Id;
@@ -433,13 +505,20 @@ namespace Erp.Repository.Implementation.Purchase
                 detail.Item_Remarks = source.Item_Remarks;
             }
 
-            foreach (var detail in existingDetails.Where(detail =>
-                         !submittedIds.Contains(detail.Purchase_Detail_Id)))
+            // ==========================================
+            // SOFT DELETE REMOVED PURCHASE ITEMS
+            // ==========================================
+
+            var removedDetails = existingDetails
+                               .Where(detail => !submittedIds.Contains(detail.Purchase_Detail_Id))
+                               .ToList();
+
+            if (removedDetails.Any())
             {
-                detail.DeletedBy = updatedBy;
-                detail.DeletedAt = now;
+                _dbContext.PurchaseDetails.RemoveRange(removedDetails);
             }
         }
+
 
         private void UpdateCharges(
             Guid purchaseId,
@@ -448,26 +527,56 @@ namespace Erp.Repository.Implementation.Purchase
             string? updatedBy,
             DateTime now)
         {
-            var existingById = existingCharges.ToDictionary(charge => charge.Purchase_Charge_Id);
-            var existingByRowId = existingCharges.ToDictionary(charge => charge.Id);
+            var existingById = existingCharges.ToDictionary(
+                charge => charge.Purchase_Charge_Id);
+
+            var existingByRowId = existingCharges.ToDictionary(
+                charge => charge.Id);
+
             var submittedIds = new HashSet<Guid>();
 
             foreach (var source in charges)
             {
                 PurchaseChargeDTO charge;
-                var chargeId = source.Purchase_Charge_Id;
-                if (chargeId == Guid.Empty && source.Id > 0
-                    && existingByRowId.TryGetValue(source.Id, out var existingByRowIdCharge))
-                {
-                    chargeId = existingByRowIdCharge.Purchase_Charge_Id;
-                }
 
-                if (chargeId == Guid.Empty)
+                // ==========================================
+                // EXISTING PURCHASE CHARGE
+                // ==========================================
+                if (source.Id > 0)
                 {
-                    if (source.Id > 0)
+                    // Find existing charge using database ID
+                    if (!existingByRowId.TryGetValue(
+                        source.Id, out var existingRow))
                     {
-                        throw new KeyNotFoundException("Purchase charge record not found.");
+                        throw new KeyNotFoundException(
+                            $"Purchase charge record not found. Row ID: {source.Id}");
                     }
+
+                    var chargeId = existingRow.Purchase_Charge_Id;
+
+                    // Validate duplicate submission
+                    if (!submittedIds.Add(chargeId))
+                    {
+                        throw new InvalidOperationException(
+                            "Purchase charge was submitted more than once.");
+                    }
+
+                    // Find existing charge using GUID
+                    if (!existingById.TryGetValue(chargeId, out charge!))
+                    {
+                        throw new KeyNotFoundException(
+                            $"Purchase charge record not found. Charge ID: {chargeId}");
+                    }
+
+                    // Update audit fields
+                    charge.UpdatedBy = updatedBy;
+                    charge.UpdatedAt = now;
+                }
+                else
+                {
+                    // ==========================================
+                    // NEW PURCHASE CHARGE
+                    // ==========================================
 
                     charge = new PurchaseChargeDTO
                     {
@@ -476,24 +585,15 @@ namespace Erp.Repository.Implementation.Purchase
                         CreatedBy = updatedBy,
                         CreatedAt = now
                     };
+
                     _dbContext.PurchaseCharges.Add(charge);
                 }
-                else
-                {
-                    if (!submittedIds.Add(chargeId))
-                    {
-                        throw new InvalidOperationException("A purchase charge was submitted more than once.");
-                    }
 
-                    if (!existingById.TryGetValue(chargeId, out charge!))
-                    {
-                        throw new KeyNotFoundException("Purchase charge record not found.");
-                    }
+                // ==========================================
+                // COMMON FIELD ASSIGNMENTS
+                // ==========================================
 
-                    charge.UpdatedBy = updatedBy;
-                    charge.UpdatedAt = now;
-                }
-
+                charge.Purchase_Id = purchaseId;
                 charge.Charge_Id = source.Charge_Id;
                 charge.AddLessType = source.AddLessType;
                 charge.Percentage = source.Percentage;
@@ -501,13 +601,20 @@ namespace Erp.Repository.Implementation.Purchase
                 charge.Remarks = source.Remarks;
             }
 
-            foreach (var charge in existingCharges.Where(charge =>
-                         !submittedIds.Contains(charge.Purchase_Charge_Id)))
+            // ==========================================
+            // SOFT DELETE REMOVED PURCHASE CHARGES
+            // ==========================================
+
+            var removedCharges = existingCharges
+                               .Where(charge => !submittedIds.Contains(charge.Purchase_Charge_Id))
+                               .ToList();
+
+            if (removedCharges.Any())
             {
-                charge.DeletedBy = updatedBy;
-                charge.DeletedAt = now;
+                _dbContext.PurchaseCharges.RemoveRange(removedCharges);
             }
         }
+
 
         private async Task AddDetails(
             Guid purchaseId,
