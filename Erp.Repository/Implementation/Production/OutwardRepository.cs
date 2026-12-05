@@ -125,17 +125,18 @@ namespace Erp.Repository.Implementation.Production
             return outward;
         }
 
-        public Task<List<InwardMasterDTO>> GetAvailableInwards()
+        public Task<List<InwardMasterDTO>> GetAvailableInwards(Guid? excludeOutwardId = null)
         {
-            return GetInwardsWithAvailableBalance();
+            return GetInwardsWithAvailableBalance(excludeOutwardId);
         }
 
-        private async Task<List<InwardMasterDTO>> GetInwardsWithAvailableBalance()
+        private async Task<List<InwardMasterDTO>> GetInwardsWithAvailableBalance(Guid? excludeOutwardId)
         {
             var allocations = await (
                 from detail in _dbContext.OutwardDetails.AsNoTracking()
                 join outward in _dbContext.Outward.AsNoTracking() on detail.Outward_Id equals outward.Outward_Id
                 where detail.DeletedAt == null && outward.DeletedAt == null
+                    && (!excludeOutwardId.HasValue || outward.Outward_Id != excludeOutwardId.Value)
                 group detail by detail.Inward_Item_Id into inwardAllocations
                 select new
                 {
@@ -167,7 +168,7 @@ namespace Erp.Repository.Implementation.Production
             return inwards;
         }
 
-        public async Task<List<OutwardDetailDTO>> GetInwardItems(Guid inwardId)
+        public async Task<List<OutwardDetailDTO>> GetInwardItems(Guid inwardId, Guid? excludeOutwardId = null)
         {
             return await (
                 from inwardItem in _dbContext.InwardItems.AsNoTracking()
@@ -187,6 +188,7 @@ namespace Erp.Repository.Implementation.Production
                     BalanceQty = inwardItem.Quantity - (_dbContext.OutwardDetails
                         .Where(detail => detail.Inward_Item_Id == inwardItem.Inward_Item_Id
                             && detail.DeletedAt == null
+                            && (!excludeOutwardId.HasValue || detail.Outward_Id != excludeOutwardId.Value)
                             && _dbContext.Outward.Any(outward => outward.Outward_Id == detail.Outward_Id
                                 && outward.DeletedAt == null))
                         .Select(detail => (decimal?)(detail.OutwardQty + (detail.ShortageQty ?? 0) + (detail.DamagedQty ?? 0)))
@@ -194,6 +196,7 @@ namespace Erp.Repository.Implementation.Production
                     AvailableQty = inwardItem.Quantity - (_dbContext.OutwardDetails
                         .Where(detail => detail.Inward_Item_Id == inwardItem.Inward_Item_Id
                             && detail.DeletedAt == null
+                            && (!excludeOutwardId.HasValue || detail.Outward_Id != excludeOutwardId.Value)
                             && _dbContext.Outward.Any(outward => outward.Outward_Id == detail.Outward_Id
                                 && outward.DeletedAt == null))
                         .Select(detail => (decimal?)(detail.OutwardQty + (detail.ShortageQty ?? 0) + (detail.DamagedQty ?? 0)))
@@ -264,6 +267,17 @@ namespace Erp.Repository.Implementation.Production
                     throw new KeyNotFoundException("Outward record not found.");
                 }
 
+                var usedByInvoice = await (
+                    from invoiceDetail in _dbContext.InvoiceDetails.AsNoTracking()
+                    join invoice in _dbContext.InvoiceMaster.AsNoTracking() on invoiceDetail.Invoice_Id equals invoice.Invoice_Id
+                    where invoice.DeletedDate == null && invoiceDetail.DeletedAt == null
+                        && (invoiceDetail.Outward_ID == outward.Outward_Id
+                            || _dbContext.OutwardDetails.Any(detail => detail.Outward_Id == outward.Outward_Id
+                                && invoiceDetail.OutwardDetail_Id == detail.OutwardDetail_Id))
+                    select invoiceDetail.Invoice_Id).AnyAsync();
+                if (usedByInvoice)
+                    throw new InvalidOperationException("This outward is already used by an invoice and cannot be updated.");
+
                 var details = model.Details ?? new List<OutwardDetailDTO>();
                 await ValidateAvailableQuantities(model.Inward_Id, details, outward.Outward_Id);
 
@@ -302,8 +316,11 @@ namespace Erp.Repository.Implementation.Production
 
                     if (existingDetail == null)
                     {
-                        throw new ArgumentException(
-                            "Outward detail does not match an existing row; updates cannot add detail rows.");
+                        if (detail.OutwardDetailID > 0)
+                            throw new ArgumentException("Outward detail does not match an existing row.");
+                        await _dbContext.OutwardDetails.AddAsync(CreateDetail(
+                            detail, outward.Outward_Id, detail.Inward_ID, updatedBy, now));
+                        continue;
                     }
 
                     UpdateDetail(existingDetail, detail, detail.Inward_ID, updatedBy, now);
