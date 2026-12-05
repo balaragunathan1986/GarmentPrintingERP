@@ -221,10 +221,10 @@ namespace Erp.API.Controllers.v1.Production
                 return "The same charge cannot be added more than once.";
             }
 
-            if (invoice.Charges.Count > 0 && (invoice.Details.Count == 0 || invoice.Details.Any(detail =>
-                    detail.Rate <= 0 || decimal.Round((detail.InvoiceQty ?? detail.OutwardQty) * detail.Rate, 2, MidpointRounding.AwayFromZero) <= 0)))
+            if ((invoice.Charges.Count > 0 && invoice.Details.Count == 0) || invoice.Details.Any(detail =>
+                    detail.Rate <= 0 || decimal.Round((detail.InvoiceQty ?? detail.OutwardQty) * detail.Rate, 2, MidpointRounding.AwayFromZero) <= 0))
             {
-                return "Enter a positive rate and amount for every billed line when charges are added.";
+                return "Enter a positive rate and amount for every billed line.";
             }
 
             return null;
