@@ -2241,3 +2241,14 @@ BEGIN
     );
 
 END;
+
+
+alter table Inward_Item add JobOrder_Details_Id  [uniqueidentifier] NULL
+
+
+
+ALTER TABLE [dbo].[Inward_Item]  WITH CHECK ADD  CONSTRAINT [FK_Inward_Item_joborder_details] FOREIGN KEY([JobOrder_Details_Id])
+REFERENCES [dbo].[joborder_details] ([JobOrder_Details_Id])
+
+
+ALTER TABLE [dbo].[Inward_Item] add [BalJobQty] [decimal](18, 3) NULL

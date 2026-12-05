@@ -34,12 +34,34 @@ namespace Erp.Repository.Implementation.Production
                 .OrderByDescending(outward => outward.OutwardID)
                 .ToListAsync();
 
+            var outwardIds = outwards.Select(outward => outward.Outward_Id).ToList();
+            var details = await _dbContext.OutwardDetails.AsNoTracking()
+                .Where(detail => outwardIds.Contains(detail.Outward_Id) && detail.DeletedAt == null)
+                .ToListAsync();
+            var detailsByOutward = details.ToLookup(detail => detail.Outward_Id);
+            var inwardIds = outwards.Select(outward => outward.Inward_Id).Distinct().ToList();
+            var inwardNumbers = await _dbContext.InwardMaster.AsNoTracking()
+                .Where(inward => inwardIds.Contains(inward.Inward_Id))
+                .ToDictionaryAsync(inward => inward.Inward_Id, inward => inward.Inward_Number);
+            var itemIds = details.Select(detail => detail.Item_ID).Distinct().ToList();
+            var colorIds = details.Select(detail => detail.Color_ID).Distinct().ToList();
+            var sizeIds = details.Select(detail => detail.Size_ID).Distinct().ToList();
+            var itemNames = await _dbContext.Item.AsNoTracking().Where(item => itemIds.Contains(item.Item_Id))
+                .ToDictionaryAsync(item => item.Item_Id, item => item.Item_Name);
+            var colorNames = await _dbContext.Color.AsNoTracking().Where(color => colorIds.Contains(color.Color_Id))
+                .ToDictionaryAsync(color => color.Color_Id, color => color.Color_Name);
+            var sizeNames = await _dbContext.Size.AsNoTracking().Where(size => sizeIds.Contains(size.Size_Id))
+                .ToDictionaryAsync(size => size.Size_Id, size => size.Size_Name);
+            foreach (var detail in details)
+            {
+                detail.Item_Name = itemNames.GetValueOrDefault(detail.Item_ID);
+                detail.Color_Name = colorNames.GetValueOrDefault(detail.Color_ID);
+                detail.Size_Name = sizeNames.GetValueOrDefault(detail.Size_ID);
+            }
             foreach (var outward in outwards)
             {
-                outward.Inward_Number = await _dbContext.InwardMaster.AsNoTracking()
-                    .Where(inward => inward.Inward_Id == outward.Inward_Id)
-                    .Select(inward => inward.Inward_Number)
-                    .FirstOrDefaultAsync();
+                outward.Details = detailsByOutward[outward.Outward_Id].ToList();
+                outward.Inward_Number = inwardNumbers.GetValueOrDefault(outward.Inward_Id);
             }
 
             return outwards;
@@ -128,10 +150,21 @@ namespace Erp.Repository.Implementation.Production
                 .Distinct()
                 .ToList();
 
-            return await _dbContext.InwardMaster.AsNoTracking()
+            var inwards = await _dbContext.InwardMaster.AsNoTracking()
                 .Where(inward => inward.DeletedAt == null && availableInwardIds.Contains(inward.Inward_Id))
                 .OrderByDescending(inward => inward.Id)
                 .ToListAsync();
+            var orderNumbers = inwards.Select(inward => inward.JobOrder_Number).Where(number => number != null).Distinct().ToList();
+            var orders = await _dbContext.JobOrderMaster.AsNoTracking()
+                .Where(order => order.DeletedAt == null && orderNumbers.Contains(order.JobOrder_Number))
+                .Select(order => new { order.JobOrder_Number, order.Company_Id })
+                .ToListAsync();
+            foreach (var inward in inwards)
+            {
+                var matching = orders.Where(order => order.JobOrder_Number == inward.JobOrder_Number).ToList();
+                if (matching.Count == 1) inward.Company_Id = matching[0].Company_Id;
+            }
+            return inwards;
         }
 
         public async Task<List<OutwardDetailDTO>> GetInwardItems(Guid inwardId)
@@ -206,7 +239,7 @@ namespace Erp.Repository.Implementation.Production
                 await _dbContext.Outward.AddAsync(outward);
                 await _dbContext.SaveChangesAsync();
                 await _dbContext.OutwardDetails.AddRangeAsync(details.Select(detail => CreateDetail(
-                    detail, outward.Outward_Id, outward.Inward_Id, outward.CreatedBy, now)));
+                    detail, outward.Outward_Id, detail.Inward_ID, outward.CreatedBy, now)));
                 await _dbContext.SaveChangesAsync();
                 await transaction.CommitAsync();
 
@@ -273,14 +306,14 @@ namespace Erp.Repository.Implementation.Production
                             "Outward detail does not match an existing row; updates cannot add detail rows.");
                     }
 
-                    UpdateDetail(existingDetail, detail, outward.Inward_Id, updatedBy, now);
+                    UpdateDetail(existingDetail, detail, detail.Inward_ID, updatedBy, now);
                     unmatchedDetails.Remove(existingDetail);
                 }
 
-                foreach (var removedDetail in unmatchedDetails)
+                // PERMANENTLY DELETE REMOVED DETAILS
+                if (unmatchedDetails.Count > 0)
                 {
-                    removedDetail.DeletedBy = updatedBy;
-                    removedDetail.DeletedAt = now;
+                    _dbContext.OutwardDetails.RemoveRange(unmatchedDetails);
                 }
 
                 await _dbContext.SaveChangesAsync();
@@ -343,18 +376,44 @@ namespace Erp.Repository.Implementation.Production
                 throw new ArgumentException("Outward, shortage, and damaged quantities cannot be negative.");
             }
 
+            foreach (var detail in details)
+            {
+                if (detail.Inward_ID == Guid.Empty) detail.Inward_ID = inwardId;
+            }
+            var inwardIds = details.Select(detail => detail.Inward_ID).Distinct().ToList();
+            if (inwardId == Guid.Empty || !inwardIds.Contains(inwardId))
+                throw new ArgumentException("The selected inward must be present in the outward details.");
+            if (inwardIds.Count > 1)
+            {
+                var inwards = await _dbContext.InwardMaster.AsNoTracking()
+                    .Where(inward => inwardIds.Contains(inward.Inward_Id) && inward.DeletedAt == null)
+                    .ToListAsync();
+                if (inwards.Count != inwardIds.Count || inwards.Any(inward => inward.Supplier_Id == Guid.Empty)
+                    || inwards.Select(inward => inward.Supplier_Id).Distinct().Count() != 1)
+                    throw new ArgumentException("Selected inwards must have the same supplier.");
+                var numbers = inwards.Select(inward => inward.JobOrder_Number).Where(number => !string.IsNullOrWhiteSpace(number)).Distinct().ToList();
+                var orders = await _dbContext.JobOrderMaster.AsNoTracking()
+                    .Where(order => order.DeletedAt == null && numbers.Contains(order.JobOrder_Number))
+                    .Select(order => new { order.JobOrder_Number, order.Company_Id }).ToListAsync();
+                if (inwards.Any(inward => string.IsNullOrWhiteSpace(inward.JobOrder_Number)
+                    || orders.Count(order => order.JobOrder_Number == inward.JobOrder_Number) != 1)
+                    || orders.Select(order => order.Company_Id).Distinct().Count() != 1)
+                    throw new ArgumentException("Selected inwards must have the same verified company.");
+            }
             var requested = details
                 .GroupBy(detail => detail.Inward_Item_Id)
                 .ToDictionary(group => group.Key, group => group.Sum(detail => detail.OutwardQty + (detail.ShortageQty ?? 0) + (detail.DamagedQty ?? 0)));
             var itemIds = requested.Keys.ToList();
             var inwardItems = await _dbContext.InwardItems.AsNoTracking()
-                .Where(item => item.Inward_Id == inwardId && itemIds.Contains(item.Inward_Item_Id))
+                .Where(item => inwardIds.Contains(item.Inward_Id) && itemIds.Contains(item.Inward_Item_Id))
                 .ToDictionaryAsync(item => item.Inward_Item_Id);
 
             if (inwardItems.Count != itemIds.Count)
             {
                 throw new ArgumentException("One or more outward lines do not belong to the selected inward.");
             }
+            if (details.Any(detail => inwardItems[detail.Inward_Item_Id].Inward_Id != detail.Inward_ID))
+                throw new ArgumentException("One or more outward lines do not belong to their selected inward.");
 
             var priorOutwards = await (
                 from detail in _dbContext.OutwardDetails.AsNoTracking()
