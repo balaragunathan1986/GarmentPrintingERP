@@ -286,6 +286,8 @@ namespace Erp.Repository.Implementation.Production
 
                 var updatedBy = model.UpdatedBy ?? model.CreatedBy;
 
+                var isNotApproved = model.ApprovedBy == null || model.ApprovedBy == 0;
+
                 // ==========================================
                 // UPDATE QUOTATION MASTER
                 // ==========================================
@@ -386,7 +388,8 @@ namespace Erp.Repository.Implementation.Production
                         existingDetail.UomID = detail.UomID;
                         existingDetail.Qty = detail.Qty;
                         existingDetail.Rate = detail.Rate;
-                        existingDetail.AppRate = detail.AppRate;
+                        //existingDetail.AppRate = detail.AppRate;
+                        existingDetail.AppRate = isNotApproved ? 0 : detail.AppRate;
                         existingDetail.Remarks = detail.Remarks;
 
                         existingDetail.UpdatedBy = updatedBy;
