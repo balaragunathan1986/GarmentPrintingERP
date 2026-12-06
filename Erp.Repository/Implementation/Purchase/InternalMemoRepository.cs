@@ -10,6 +10,10 @@ namespace Erp.Repository.Implementation.Purchase
     {
         public Task<string> GenerateNumber() => GenerateNumber(lockForSave: false);
 
+        private readonly AppDBContext _dbContext;
+
+
+
         private async Task<string> GenerateNumber(bool lockForSave)
         {
             var today = DateTime.Today;
@@ -159,15 +163,44 @@ namespace Erp.Repository.Implementation.Purchase
             return true;
         }
 
+
         public async Task<bool> Delete(Guid id, string username)
         {
-            var master = await db.InternalMemoMaster.FirstOrDefaultAsync(x => x.InternalMemo_Id == id && !x.IsDeleted);
-            if (master == null) return false;
-            master.IsDeleted = true;
-            master.UpdatedBy = username;
-            master.UpdatedAt = DateTime.UtcNow;
-            await db.SaveChangesAsync();
-            return true;
+            await using var transaction = await db.Database.BeginTransactionAsync();
+
+            try
+            {
+                var memo = await db.InternalMemoMaster
+                    .FirstOrDefaultAsync(x => x.InternalMemo_Id == id);
+
+                if (memo == null)
+                    return false;
+
+                // Delete Internal Memo Details first
+                var details = await db.InternalMemoDetails
+                    .Where(x => x.InternalMemo_Id == memo.InternalMemo_Id)
+                    .ToListAsync();
+
+                if (details.Any())
+                {
+                    db.InternalMemoDetails.RemoveRange(details);
+                }
+
+                // Delete Internal Memo Master
+                db.InternalMemoMaster.Remove(memo);
+
+                await db.SaveChangesAsync();
+
+                await transaction.CommitAsync();
+
+                return true;
+            }
+            catch
+            {
+                await transaction.RollbackAsync();
+                throw;
+            }
         }
+
     }
 }

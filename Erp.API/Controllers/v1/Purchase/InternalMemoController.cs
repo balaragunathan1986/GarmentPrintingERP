@@ -138,11 +138,21 @@ namespace Erp.API.Controllers.v1.Purchase
         private static string? Validate(InternalMemoModel model)
         {
             if (model.Master == null || model.Details == null) return "Master and details are required.";
-            if (model.Master.Unit_Or_Other is not (null or "U" or "O")) return "Unit / Other must be U or O.";
+            if (string.IsNullOrWhiteSpace(model.Master.Reference_Number)) return "Reference number is required.";
+            if (model.Master.Unit_Or_Other is not ("U" or "O")) return "Unit / Other must be U or O.";
             if (model.Master.Return_Or_No is not (null or "Y" or "N")) return "Return must be Y or N.";
-            if (model.Details.Any(x => x == null || x.Quantity < 0 || x.Quantity >= 1000000000000000m ||
-                (x.Quantity.HasValue && decimal.Round(x.Quantity.Value, 3) != x.Quantity.Value)))
-                return "Details must be valid and quantities must be non-negative with at most three decimal places.";
+            if (model.Details.Count == 0) return "At least one memo item is required.";
+            if (model.Details.Any(x => x == null ||
+                x.Item_Id == null || x.Item_Id == Guid.Empty ||
+                x.UOM_Id == null || x.UOM_Id == Guid.Empty ||
+                x.Color_Id == null || x.Color_Id == Guid.Empty ||
+                x.Size_Id == null || x.Size_Id == Guid.Empty))
+                return "Item, UOM, color and size are required for every memo item.";
+            if (model.Details.Any(x => !x.Quantity.HasValue || x.Quantity <= 0 || x.Quantity >= 1000000000000000m ||
+                decimal.Round(x.Quantity.Value, 3) != x.Quantity.Value))
+                return "Quantity must be greater than zero with at most three decimal places.";
+            if (model.Details.GroupBy(x => new { x.Item_Id, x.Color_Id, x.Size_Id }).Any(group => group.Count() > 1))
+                return "An item, color and size combination cannot be repeated.";
             return null;
         }
     }
