@@ -1,6 +1,24 @@
 # cshell-api
 Coconut Shell charcoal manufacture and sales.
 
+## Internal memos
+
+Before deploying, run `Erp.Repository\DBScripts\InternalMemo.sql` against the SQL Server
+database. The script creates the tables if absent and adds a disabled Internal Memo menu
+permission for existing roles. Enable that permission for the roles that need the menu.
+The script does not migrate existing tables; verify their column names match the
+script before deploying.
+Memo numbers are assigned on save as `IM-<financial-year>-<five-digit sequence>`.
+`GET api/v1/purchase/InternalMemo/generateNumber` previews the next number;
+it does not reserve it, so the final number returned on save may differ.
+Use `GET` and `POST` at `api/v1/purchase/InternalMemo`, and `GET`, `PUT`, and
+`DELETE` at `api/v1/purchase/InternalMemo/{id}`. Create and update accept a
+`master` object and a `details` array. Use the all-zero GUID
+`00000000-0000-0000-0000-000000000000` (or omit the identifier) for a new
+master or detail; preserve existing detail identifiers when updating. Optional
+GUID fields must be null rather than empty strings. Omitted existing details
+are removed, and deleting a memo is a soft delete.
+
 ## Quotation invoices
 
 Before deploying the invoice/quotation conversion changes, run
