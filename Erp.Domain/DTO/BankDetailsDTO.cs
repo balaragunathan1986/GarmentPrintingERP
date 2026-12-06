@@ -21,6 +21,7 @@ namespace Erp.Domain.DTO
         public string? Phone_Number { get; set; }
         public string? Email { get; set; }
         public Guid Reference_Id { get; set; }
+        public bool? IsActive { get; set; } = true;
 
     }
 }

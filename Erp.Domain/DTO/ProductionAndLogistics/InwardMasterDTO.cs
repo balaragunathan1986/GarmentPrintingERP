@@ -22,6 +22,9 @@ namespace Erp.Domain.DTO.ProductionAndLogistics
 
         [NotMapped]
         public string? Supplier_Name { get; set; }
+
+        [NotMapped]
+        public int? Company_Id { get; set; }
     }
 
     [Table("Inward_Item")]
@@ -33,6 +36,9 @@ namespace Erp.Domain.DTO.ProductionAndLogistics
         public Guid Item_Id { get; set; }
         public Guid Color_Id { get; set; }
         public Guid Size_Id { get; set; }
+        public Guid? JobOrder_Details_Id { get; set; }
+        [Column(TypeName = "decimal(18,3)")]
+        public decimal? BalJobQty { get; set; }
         public decimal Quantity { get; set; }
         public string? Remarks { get; set; }
     

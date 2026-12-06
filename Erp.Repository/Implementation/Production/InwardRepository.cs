@@ -49,6 +49,7 @@ namespace Erp.Repository.Implementation.Production
             }
             else
             {
+                await EnsureNotUsedByOutward(existingInward.Inward_Id);
                 var existingStocks = await _dbContext.InwardStocks
                     .Where(stock => stock.Inward_Id == existingInward.Inward_Id)
                     .ToListAsync();
@@ -96,6 +97,7 @@ namespace Erp.Repository.Implementation.Production
                 return true;
 
             await using var transaction = await _dbContext.Database.BeginTransactionAsync();
+            await EnsureNotUsedByOutward(existingInward.Inward_Id);
             var existingStocks = await _dbContext.InwardStocks
                 .Where(stock => stock.Inward_Id == existingInward.Inward_Id)
                 .ToListAsync();
@@ -113,6 +115,15 @@ namespace Erp.Repository.Implementation.Production
             await _dbContext.SaveChangesAsync();
             await transaction.CommitAsync();
             return true;
+        }
+
+        private async Task EnsureNotUsedByOutward(Guid inwardId)
+        {
+            var isUsed = await _dbContext.Outward.AsNoTracking().AnyAsync(outward =>
+                outward.DeletedAt == null && (outward.Inward_Id == inwardId
+                    || _dbContext.OutwardDetails.Any(detail => detail.Outward_Id == outward.Outward_Id
+                        && detail.Inward_ID == inwardId && detail.DeletedAt == null)));
+            if (isUsed) throw new InvalidOperationException("Inward is already used by an outward entry.");
         }
 
         public async Task<InwardViewModel> GetInward(Guid Inward_Id)

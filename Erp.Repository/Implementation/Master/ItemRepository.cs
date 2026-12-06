@@ -50,6 +50,7 @@ namespace Erp.Repository.Implementation.Master
             existingItem.Description = item.Description;
             existingItem.Barcode = item.Barcode;
             existingItem.Customer_Item_Code = item.Customer_Item_Code;
+            existingItem.IsActive = item.IsActive;
             existingItem.UpdatedBy = item.UpdatedBy;
             existingItem.UpdatedAt = item.UpdatedAt;
 

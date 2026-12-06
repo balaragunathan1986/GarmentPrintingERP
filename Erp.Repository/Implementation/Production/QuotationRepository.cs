@@ -259,9 +259,11 @@ namespace Erp.Repository.Implementation.Production
             }
         }
 
+
         public async Task<QuotationMasterDTO> Update(QuotationModel model)
         {
-            await using var transaction = await _dbContext.Database.BeginTransactionAsync();
+            await using var transaction =
+                await _dbContext.Database.BeginTransactionAsync();
 
             try
             {
@@ -270,8 +272,10 @@ namespace Erp.Repository.Implementation.Production
                     throw new ArgumentException("Quotation Id is required.");
                 }
 
-                var quotation = await _dbContext.QuotationMaster.FirstOrDefaultAsync(item =>
-                    item.Quotation_Id == model.Quotation_Id && item.DeletedAt == null);
+                var quotation = await _dbContext.QuotationMaster
+                    .FirstOrDefaultAsync(item =>
+                        item.Quotation_Id == model.Quotation_Id &&
+                        item.DeletedAt == null);
 
                 if (quotation == null)
                 {
@@ -279,6 +283,15 @@ namespace Erp.Repository.Implementation.Production
                 }
 
                 var now = DateTime.UtcNow;
+
+                var updatedBy = model.UpdatedBy ?? model.CreatedBy;
+
+                var isNotApproved = model.ApprovedBy == null || model.ApprovedBy == 0;
+
+                // ==========================================
+                // UPDATE QUOTATION MASTER
+                // ==========================================
+
                 quotation.Quotation_Number = model.Quotation_Number;
                 quotation.Company_Id = model.Company_Id;
                 quotation.Supplier_Id = model.Supplier_Id;
@@ -289,13 +302,22 @@ namespace Erp.Repository.Implementation.Production
                 quotation.NoofColours = model.NoofColours;
                 quotation.Commit = model.Commit;
                 quotation.Cancel = model.Cancel;
-                quotation.UpdatedBy = model.UpdatedBy;
+
+                quotation.UpdatedBy = updatedBy;
                 quotation.UpdatedAt = now;
+
                 quotation.ApprovedBy = model.ApprovedBy;
                 quotation.ApprovedDate = model.ApprovedDate;
-                quotation.ApprovalStatus = string.IsNullOrWhiteSpace(model.ApprovalStatus) ? "Pending" : model.ApprovalStatus;
+
+                quotation.ApprovalStatus =
+                    string.IsNullOrWhiteSpace(model.ApprovalStatus)
+                        ? "Pending"
+                        : model.ApprovalStatus;
+
                 quotation.Validity_Days = model.Validity_Days;
-                quotation.Valid_Until = model.Quotation_Date?.Date.AddDays(model.Validity_Days);
+                quotation.Valid_Until =
+                    model.Quotation_Date?.Date.AddDays(model.Validity_Days);
+
                 quotation.Remarks = model.Remarks;
                 quotation.ProfitPercentage = model.ProfitPercentage;
                 quotation.Total = model.Total;
@@ -304,101 +326,211 @@ namespace Erp.Repository.Implementation.Production
                 quotation.OverRate = model.OverRate;
                 quotation.FinalRatePerPcs = model.FinalRatePerPcs;
 
-                var existingDetails = await _dbContext.QuotationDetails
-                    .Where(detail => detail.Quotation_Id == model.Quotation_Id && detail.DeletedAt == null)
-                    .ToListAsync();
-                var incomingDetails = model.Quotation_Details ?? new List<QuotationDetailDTO>();
-                var retainedIds = incomingDetails
-                    .Where(detail => detail.Quotation_Details_Id != Guid.Empty)
-                    .Select(detail => detail.Quotation_Details_Id)
-                    .ToHashSet();
-                var updatedBy = model.UpdatedBy ?? model.CreatedBy;
+                // ==========================================
+                // GET EXISTING QUOTATION DETAILS
+                // ==========================================
 
-                foreach (var existingDetail in existingDetails.Where(detail => !retainedIds.Contains(detail.Quotation_Details_Id)))
-                {
-                    existingDetail.DeletedBy = updatedBy;
-                    existingDetail.DeletedAt = now;
-                }
+                var existingDetails = await _dbContext.QuotationDetails
+                    .Where(detail =>
+                        detail.Quotation_Id == model.Quotation_Id &&
+                        detail.DeletedAt == null)
+                    .ToListAsync();
+
+                var existingDetailsById = existingDetails.ToDictionary(
+                    detail => detail.Quotation_Details_Id);
+
+                var existingDetailsByRowId = existingDetails.ToDictionary(
+                    detail => detail.Id);
+
+                var submittedDetailIds = new HashSet<Guid>();
+
+                var incomingDetails =
+                    model.Quotation_Details ?? new List<QuotationDetailDTO>();
+
+                // ==========================================
+                // INSERT / UPDATE QUOTATION DETAILS
+                // ==========================================
 
                 foreach (var detail in incomingDetails)
                 {
-                    var existingDetail = existingDetails.FirstOrDefault(existing =>
-                        existing.Quotation_Details_Id == detail.Quotation_Details_Id
-                        && detail.Quotation_Details_Id != Guid.Empty);
+                    // --------------------------------------
+                    // EXISTING QUOTATION ITEM
+                    // --------------------------------------
 
-                    if (existingDetail == null)
+                    if (detail.Id > 0)
                     {
-                        await _dbContext.QuotationDetails.AddAsync(CreateDetail(
+                        if (!existingDetailsByRowId.TryGetValue(
+                            detail.Id, out var existingDetail))
+                        {
+                            throw new KeyNotFoundException(
+                                $"Quotation detail record not found. Row ID: {detail.Id}");
+                        }
+
+                        var detailId = existingDetail.Quotation_Details_Id;
+
+                        if (!submittedDetailIds.Add(detailId))
+                        {
+                            throw new InvalidOperationException(
+                                "Quotation detail was submitted more than once.");
+                        }
+
+                        if (!existingDetailsById.TryGetValue(
+                            detailId, out existingDetail))
+                        {
+                            throw new KeyNotFoundException(
+                                $"Quotation detail record not found. Detail ID: {detailId}");
+                        }
+
+                        // Update existing record
+                        existingDetail.ItemID = detail.ItemID;
+                        existingDetail.ColorID = detail.ColorID;
+                        existingDetail.SizeID = detail.SizeID;
+                        existingDetail.UomID = detail.UomID;
+                        existingDetail.Qty = detail.Qty;
+                        existingDetail.Rate = detail.Rate;
+                        //existingDetail.AppRate = detail.AppRate;
+                        existingDetail.AppRate = isNotApproved ? 0 : detail.AppRate;
+                        existingDetail.Remarks = detail.Remarks;
+
+                        existingDetail.UpdatedBy = updatedBy;
+                        existingDetail.UpdatedAt = now;
+                    }
+                    else
+                    {
+                        // --------------------------------------
+                        // NEW QUOTATION ITEM
+                        // --------------------------------------
+
+                        var newDetail = CreateDetail(
                             detail,
                             model.Quotation_Id,
                             updatedBy,
-                            now));
-                        continue;
-                    }
+                            now);
 
-                    existingDetail.ItemID = detail.ItemID;
-                    existingDetail.ColorID = detail.ColorID;
-                    existingDetail.SizeID = detail.SizeID;
-                    existingDetail.UomID = detail.UomID;
-                    existingDetail.Qty = detail.Qty;
-                    existingDetail.Rate = detail.Rate;
-                    existingDetail.AppRate = detail.AppRate;
-                    existingDetail.Remarks = detail.Remarks;
-                    existingDetail.UpdatedBy = updatedBy;
-                    existingDetail.UpdatedAt = now;
+                        await _dbContext.QuotationDetails.AddAsync(newDetail);
+                    }
                 }
+
+                // ==========================================
+                // PERMANENTLY DELETE REMOVED QUOTATION ITEMS
+                // ==========================================
+
+                var removedDetails = existingDetails
+                    .Where(detail =>
+                        !submittedDetailIds.Contains(
+                            detail.Quotation_Details_Id))
+                    .ToList();
+
+                if (removedDetails.Any())
+                {
+                    _dbContext.QuotationDetails.RemoveRange(removedDetails);
+                }
+
+                // ==========================================
+                // GET EXISTING QUOTATION CHARGES
+                // ==========================================
 
                 if (model.Quotation_Charges != null)
                 {
                     var existingCharges = await _dbContext.QuotationCharges
-                        .Where(charge => charge.Quotation_Id == model.Quotation_Id)
+                        .Where(charge =>
+                            charge.Quotation_Id == model.Quotation_Id &&
+                            charge.DeletedAt == null)
                         .ToListAsync();
-                    var existingChargesById = existingCharges.ToDictionary(charge => charge.Quotation_Charge_Id);
-                    var retainedChargeIds = model.Quotation_Charges
-                        .Where(charge => charge.Quotation_Charge_Id != Guid.Empty)
-                        .Select(charge => charge.Quotation_Charge_Id)
-                        .ToHashSet();
 
-                    foreach (var existingCharge in existingCharges.Where(charge =>
-                                 charge.DeletedAt == null && !retainedChargeIds.Contains(charge.Quotation_Charge_Id)))
-                    {
-                        existingCharge.DeletedBy = updatedBy;
-                        existingCharge.DeletedAt = now;
-                    }
+                    var existingChargesById = existingCharges.ToDictionary(
+                        charge => charge.Quotation_Charge_Id);
+
+                    var existingChargesByRowId = existingCharges.ToDictionary(
+                        charge => charge.Id);
+
+                    var submittedChargeIds = new HashSet<Guid>();
+
+                    // ==========================================
+                    // INSERT / UPDATE QUOTATION CHARGES
+                    // ==========================================
 
                     foreach (var charge in model.Quotation_Charges)
                     {
-                        var existingId = charge.Quotation_Charge_Id;
-                        if (existingId == Guid.Empty)
+                        // --------------------------------------
+                        // EXISTING QUOTATION CHARGE
+                        // --------------------------------------
+
+                        if (charge.Id > 0)
                         {
-                            await _dbContext.QuotationCharges.AddAsync(CreateCharge(
+                            if (!existingChargesByRowId.TryGetValue(
+                                charge.Id, out var existingCharge))
+                            {
+                                throw new KeyNotFoundException(
+                                    $"Quotation charge record not found. Row ID: {charge.Id}");
+                            }
+
+                            var chargeId = existingCharge.Quotation_Charge_Id;
+
+                            if (!submittedChargeIds.Add(chargeId))
+                            {
+                                throw new InvalidOperationException(
+                                    "Quotation charge was submitted more than once.");
+                            }
+
+                            if (!existingChargesById.TryGetValue(
+                                chargeId, out existingCharge))
+                            {
+                                throw new KeyNotFoundException(
+                                    $"Quotation charge record not found. Charge ID: {chargeId}");
+                            }
+
+                            // Update existing record
+                            existingCharge.Charge_Id = charge.Charge_Id;
+                            existingCharge.AddLessType = charge.AddLessType;
+                            existingCharge.RateType = charge.RateType;
+                            existingCharge.Percentage = charge.Percentage;
+                            existingCharge.Amount = charge.Amount;
+                            existingCharge.Remarks = charge.Remarks;
+
+                            existingCharge.UpdatedBy = updatedBy;
+                            existingCharge.UpdatedAt = now;
+                        }
+                        else
+                        {
+                            // --------------------------------------
+                            // NEW QUOTATION CHARGE
+                            // --------------------------------------
+
+                            var newCharge = CreateCharge(
                                 charge,
                                 model.Quotation_Id,
                                 updatedBy,
-                                now));
-                            continue;
-                        }
+                                now);
 
-                        if (!existingChargesById.TryGetValue(existingId, out var existingCharge))
-                        {
-                            throw new KeyNotFoundException("Quotation charge record not found.");
+                            await _dbContext.QuotationCharges.AddAsync(newCharge);
                         }
+                    }
 
-                        existingCharge.Charge_Id = charge.Charge_Id;
-                        existingCharge.AddLessType = charge.AddLessType;
-                        existingCharge.RateType = charge.RateType;
-                        existingCharge.Percentage = charge.Percentage;
-                        existingCharge.Amount = charge.Amount;
-                        existingCharge.Remarks = charge.Remarks;
-                        existingCharge.UpdatedBy = updatedBy;
-                        existingCharge.UpdatedAt = now;
-                        existingCharge.DeletedBy = null;
-                        existingCharge.DeletedAt = null;
+                    // ==========================================
+                    // PERMANENTLY DELETE REMOVED QUOTATION CHARGES
+                    // ==========================================
+
+                    var removedCharges = existingCharges
+                        .Where(charge =>
+                            !submittedChargeIds.Contains(
+                                charge.Quotation_Charge_Id))
+                        .ToList();
+
+                    if (removedCharges.Any())
+                    {
+                        _dbContext.QuotationCharges.RemoveRange(removedCharges);
                     }
                 }
 
+                // ==========================================
+                // SAVE CHANGES
+                // ==========================================
+
                 await _dbContext.SaveChangesAsync();
+
                 await transaction.CommitAsync();
+
                 return await GetQuotation(model.Quotation_Id);
             }
             catch
@@ -407,6 +539,7 @@ namespace Erp.Repository.Implementation.Production
                 throw;
             }
         }
+
 
         public async Task<bool> Delete(Guid quotationId, string? deletedBy)
         {
@@ -500,15 +633,17 @@ namespace Erp.Repository.Implementation.Production
         }
 
         private static QuotationDetailDTO CreateDetail(
-            QuotationDetailDTO detail,
-            Guid quotationId,
-            string? createdBy,
-            DateTime createdAt)
+         QuotationDetailDTO detail,
+         Guid quotationId,
+         string? createdBy,
+         DateTime createdAt)
         {
             return new QuotationDetailDTO
             {
+                Id = 0,
                 Quotation_Details_Id = Guid.NewGuid(),
                 Quotation_Id = quotationId,
+
                 ItemID = detail.ItemID,
                 ColorID = detail.ColorID,
                 SizeID = detail.SizeID,
@@ -517,10 +652,12 @@ namespace Erp.Repository.Implementation.Production
                 Rate = detail.Rate,
                 AppRate = detail.AppRate,
                 Remarks = detail.Remarks,
+
                 CreatedBy = createdBy,
                 CreatedAt = createdAt
             };
         }
+
 
         private static QuotationChargeDTO CreateCharge(
             QuotationChargeDTO charge,
@@ -530,19 +667,26 @@ namespace Erp.Repository.Implementation.Production
         {
             return new QuotationChargeDTO
             {
-                Quotation_Charge_Id = charge.Quotation_Charge_Id == Guid.Empty
-                    ? Guid.NewGuid()
-                    : charge.Quotation_Charge_Id,
+                Id = 0,
+                Quotation_Charge_Id = Guid.NewGuid(),
                 Quotation_Id = quotationId,
+
                 Charge_Id = charge.Charge_Id,
                 AddLessType = charge.AddLessType,
                 RateType = charge.RateType,
                 Percentage = charge.Percentage,
                 Amount = charge.Amount,
                 Remarks = charge.Remarks,
+
                 CreatedBy = createdBy,
-                CreatedAt = createdAt
+                CreatedAt = createdAt,
+
+                UpdatedBy = null,
+                UpdatedAt = null,
+                DeletedBy = null,
+                DeletedAt = null
             };
         }
+
     }
 }

@@ -137,6 +137,98 @@ namespace Erp.Repository.Implementation.Production
             }
         }
 
+        //public async Task<JobOrderMasterDTO> Update(JobOrderModel model)
+        //{
+        //    await using var transaction = await _dbContext.Database.BeginTransactionAsync();
+
+        //    try
+        //    {
+        //        if (model.JobOrder_Id == Guid.Empty)
+        //        {
+        //            throw new ArgumentException("Job Order Id is required.");
+        //        }
+
+        //        var jobOrder = await _dbContext.JobOrderMaster.FirstOrDefaultAsync(item =>
+        //            item.JobOrder_Id == model.JobOrder_Id && item.DeletedAt == null);
+
+        //        if (jobOrder == null)
+        //        {
+        //            throw new KeyNotFoundException("Job Order not found.");
+        //        }
+
+        //        var now = DateTime.UtcNow;
+        //        jobOrder.JobOrder_Number = model.JobOrder_Number;
+        //        jobOrder.Job_Order_Ref = model.Job_Order_Ref;
+        //        jobOrder.Quotation_Id = NormalizeGuid(model.Quotation_Id);
+        //        jobOrder.Company_Id = model.Company_Id;
+        //        jobOrder.Supplier_Id = model.Supplier_Id;
+        //        jobOrder.Style_Id = model.Style_Id;
+        //        jobOrder.JobOrder_Date = model.JobOrder_Date;
+        //        jobOrder.Currency = model.Currency;
+        //        jobOrder.ExcessPer = model.ExcessPer;
+        //        jobOrder.Rate = model.Rate;
+        //        jobOrder.JobOrdType = model.JobOrdType;
+        //        jobOrder.Commit = model.Commit;
+        //        jobOrder.Cancel = model.Cancel;
+        //        jobOrder.UpdatedBy = model.UpdatedBy;
+        //        jobOrder.UpdatedAt = now;
+        //        jobOrder.ApprovedBy = model.ApprovedBy;
+        //        jobOrder.ApprovedDate = model.ApprovedDate;
+        //        jobOrder.ApprovalStatus = string.IsNullOrWhiteSpace(model.ApprovalStatus) ? "Pending" : model.ApprovalStatus;
+        //        jobOrder.Remarks = model.Remarks;
+
+        //        var existingDetails = await _dbContext.JobOrderDetails
+        //            .Where(detail => detail.JobOrder_Id == model.JobOrder_Id && detail.DeletedAt == null)
+        //            .ToListAsync();
+        //        var incomingDetails = model.JobOrder_Details ?? new List<JobOrderDetailDTO>();
+        //        var retainedIds = incomingDetails
+        //            .Where(detail => detail.JobOrder_Details_Id != Guid.Empty)
+        //            .Select(detail => detail.JobOrder_Details_Id)
+        //            .ToHashSet();
+        //        var updatedBy = model.UpdatedBy ?? model.CreatedBy;
+
+        //        foreach (var existingDetail in existingDetails.Where(detail => !retainedIds.Contains(detail.JobOrder_Details_Id)))
+        //        {
+        //            existingDetail.DeletedBy = updatedBy;
+        //            existingDetail.DeletedAt = now;
+        //        }
+
+        //        foreach (var detail in incomingDetails)
+        //        {
+        //            var existingDetail = existingDetails.FirstOrDefault(existing =>
+        //                existing.JobOrder_Details_Id == detail.JobOrder_Details_Id
+        //                && detail.JobOrder_Details_Id != Guid.Empty);
+
+        //            if (existingDetail == null)
+        //            {
+        //                await _dbContext.JobOrderDetails.AddAsync(CreateDetail(
+        //                    detail,
+        //                    model.JobOrder_Id,
+        //                    updatedBy,
+        //                    now));
+        //                continue;
+        //            }
+
+        //            existingDetail.ItemID = detail.ItemID;
+        //            existingDetail.ColorID = detail.ColorID;
+        //            existingDetail.SizeID = detail.SizeID;
+        //            existingDetail.UomID = detail.UomID;
+        //            existingDetail.Qty = detail.Qty;
+        //            existingDetail.UpdatedBy = updatedBy;
+        //            existingDetail.UpdatedAt = now;
+        //        }
+
+        //        await _dbContext.SaveChangesAsync();
+        //        await transaction.CommitAsync();
+        //        return await GetJobOrder(model.JobOrder_Id);
+        //    }
+        //    catch
+        //    {
+        //        await transaction.RollbackAsync();
+        //        throw;
+        //    }
+        //}
+
         public async Task<JobOrderMasterDTO> Update(JobOrderModel model)
         {
             await using var transaction = await _dbContext.Database.BeginTransactionAsync();
@@ -148,8 +240,10 @@ namespace Erp.Repository.Implementation.Production
                     throw new ArgumentException("Job Order Id is required.");
                 }
 
-                var jobOrder = await _dbContext.JobOrderMaster.FirstOrDefaultAsync(item =>
-                    item.JobOrder_Id == model.JobOrder_Id && item.DeletedAt == null);
+                var jobOrder = await _dbContext.JobOrderMaster
+                    .FirstOrDefaultAsync(item =>
+                        item.JobOrder_Id == model.JobOrder_Id &&
+                        item.DeletedAt == null);
 
                 if (jobOrder == null)
                 {
@@ -157,6 +251,9 @@ namespace Erp.Repository.Implementation.Production
                 }
 
                 var now = DateTime.UtcNow;
+                var updatedBy = model.UpdatedBy ?? model.CreatedBy;
+
+                // UPDATE JOB ORDER MASTER
                 jobOrder.JobOrder_Number = model.JobOrder_Number;
                 jobOrder.Job_Order_Ref = model.Job_Order_Ref;
                 jobOrder.Quotation_Id = NormalizeGuid(model.Quotation_Id);
@@ -170,45 +267,61 @@ namespace Erp.Repository.Implementation.Production
                 jobOrder.JobOrdType = model.JobOrdType;
                 jobOrder.Commit = model.Commit;
                 jobOrder.Cancel = model.Cancel;
-                jobOrder.UpdatedBy = model.UpdatedBy;
+                jobOrder.UpdatedBy = updatedBy;
                 jobOrder.UpdatedAt = now;
                 jobOrder.ApprovedBy = model.ApprovedBy;
                 jobOrder.ApprovedDate = model.ApprovedDate;
-                jobOrder.ApprovalStatus = string.IsNullOrWhiteSpace(model.ApprovalStatus) ? "Pending" : model.ApprovalStatus;
+                jobOrder.ApprovalStatus = string.IsNullOrWhiteSpace(model.ApprovalStatus)
+                    ? "Pending"
+                    : model.ApprovalStatus;
                 jobOrder.Remarks = model.Remarks;
 
+                // GET EXISTING JOB ORDER DETAILS
                 var existingDetails = await _dbContext.JobOrderDetails
-                    .Where(detail => detail.JobOrder_Id == model.JobOrder_Id && detail.DeletedAt == null)
+                    .Where(detail => detail.JobOrder_Id == model.JobOrder_Id)
                     .ToListAsync();
-                var incomingDetails = model.JobOrder_Details ?? new List<JobOrderDetailDTO>();
+
+                var incomingDetails = model.JobOrder_Details
+                    ?? new List<JobOrderDetailDTO>();
+
+                // IDENTIFY EXISTING DETAILS TO RETAIN
                 var retainedIds = incomingDetails
                     .Where(detail => detail.JobOrder_Details_Id != Guid.Empty)
                     .Select(detail => detail.JobOrder_Details_Id)
                     .ToHashSet();
-                var updatedBy = model.UpdatedBy ?? model.CreatedBy;
 
-                foreach (var existingDetail in existingDetails.Where(detail => !retainedIds.Contains(detail.JobOrder_Details_Id)))
+                // PERMANENTLY DELETE REMOVED DETAILS
+                var removedDetails = existingDetails
+                    .Where(existing =>
+                        !retainedIds.Contains(existing.JobOrder_Details_Id))
+                    .ToList();
+
+                if (removedDetails.Count > 0)
                 {
-                    existingDetail.DeletedBy = updatedBy;
-                    existingDetail.DeletedAt = now;
+                    _dbContext.JobOrderDetails.RemoveRange(removedDetails);
                 }
 
+                // UPDATE EXISTING DETAILS / INSERT NEW DETAILS
                 foreach (var detail in incomingDetails)
                 {
                     var existingDetail = existingDetails.FirstOrDefault(existing =>
-                        existing.JobOrder_Details_Id == detail.JobOrder_Details_Id
-                        && detail.JobOrder_Details_Id != Guid.Empty);
+                        existing.JobOrder_Details_Id == detail.JobOrder_Details_Id &&
+                        detail.JobOrder_Details_Id != Guid.Empty);
 
                     if (existingDetail == null)
                     {
-                        await _dbContext.JobOrderDetails.AddAsync(CreateDetail(
+                        var newDetail = CreateDetail(
                             detail,
                             model.JobOrder_Id,
                             updatedBy,
-                            now));
+                            now);
+
+                        await _dbContext.JobOrderDetails.AddAsync(newDetail);
+
                         continue;
                     }
 
+                    // UPDATE EXISTING DETAIL
                     existingDetail.ItemID = detail.ItemID;
                     existingDetail.ColorID = detail.ColorID;
                     existingDetail.SizeID = detail.SizeID;
@@ -218,8 +331,11 @@ namespace Erp.Repository.Implementation.Production
                     existingDetail.UpdatedAt = now;
                 }
 
+                // SAVE CHANGES
                 await _dbContext.SaveChangesAsync();
+
                 await transaction.CommitAsync();
+
                 return await GetJobOrder(model.JobOrder_Id);
             }
             catch

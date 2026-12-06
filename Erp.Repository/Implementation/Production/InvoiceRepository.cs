@@ -466,51 +466,68 @@ namespace Erp.Repository.Implementation.Production
             await _dbContext.InvoiceCharges.AddRangeAsync(charges);
         }
 
-        private async Task ReplaceDetails(Guid invoiceId, List<InvoiceDetailDTO> incoming, int? updatedBy, DateTime now)
+
+        private async Task ReplaceDetails(
+            Guid invoiceId,
+            List<InvoiceDetailDTO> incoming,
+            int? updatedBy,
+            DateTime now)
         {
             var existing = await _dbContext.InvoiceDetails
                 .Where(item => item.Invoice_Id == invoiceId)
                 .ToListAsync();
+
             var incomingIds = incoming
                 .Where(item => item.InvoiceDetail_Id != Guid.Empty)
                 .Select(item => item.InvoiceDetail_Id)
                 .ToHashSet();
+
             var auditUser = updatedBy?.ToString(CultureInfo.InvariantCulture);
 
-            foreach (var detail in existing)
+            // PERMANENTLY DELETE REMOVED DETAILS
+            var removedDetails = existing
+                .Where(item => !incomingIds.Contains(item.InvoiceDetail_Id))
+                .ToList();
+
+            if (removedDetails.Count > 0)
             {
-                if (detail.DeletedAt == null && !incomingIds.Contains(detail.InvoiceDetail_Id))
-                {
-                    detail.DeletedBy = auditUser;
-                    detail.DeletedAt = now;
-                }
+                _dbContext.InvoiceDetails.RemoveRange(removedDetails);
             }
 
+            // UPDATE EXISTING DETAILS / INSERT NEW DETAILS
             foreach (var item in incoming)
             {
                 var detail = item.InvoiceDetail_Id == Guid.Empty
                     ? null
                     : existing.FirstOrDefault(existingDetail =>
                         existingDetail.InvoiceDetail_Id == item.InvoiceDetail_Id);
+
                 if (detail == null)
                 {
                     item.InvoiceDetailID = 0;
+
                     item.InvoiceDetail_Id = item.InvoiceDetail_Id == Guid.Empty
                         ? Guid.NewGuid()
                         : item.InvoiceDetail_Id;
+
                     item.Invoice_Id = invoiceId;
+
                     item.CreatedBy = string.IsNullOrWhiteSpace(item.CreatedBy)
                         ? auditUser ?? string.Empty
                         : item.CreatedBy;
+
                     item.CreatedAt ??= now;
                     item.UpdatedBy = null;
                     item.UpdatedAt = null;
                     item.DeletedBy = null;
                     item.DeletedAt = null;
-                    _dbContext.InvoiceDetails.Add(item);
+
+                    await _dbContext.InvoiceDetails.AddAsync(item);
+
                     continue;
                 }
 
+                // UPDATE EXISTING DETAIL
                 detail.Outward_ID = item.Outward_ID;
                 detail.OutwardDetail_Id = item.OutwardDetail_Id;
                 detail.PurchaseReceipt_Detail_Id = item.PurchaseReceipt_Detail_Id;
@@ -525,56 +542,72 @@ namespace Erp.Repository.Implementation.Production
                 detail.Remarks = item.Remarks;
                 detail.UpdatedBy = auditUser;
                 detail.UpdatedAt = now;
-                detail.DeletedBy = null;
-                detail.DeletedAt = null;
             }
         }
 
-        private async Task ReplaceCharges(Guid invoiceId, List<InvoiceChargeDTO> incoming, int? updatedBy, DateTime now)
+
+
+        private async Task ReplaceCharges(
+            Guid invoiceId,
+            List<InvoiceChargeDTO> incoming,
+            int? updatedBy,
+            DateTime now)
         {
             var existing = await _dbContext.InvoiceCharges
                 .Where(item => item.Invoice_Id == invoiceId)
                 .ToListAsync();
+
             var incomingIds = incoming
                 .Where(item => item.Invoice_Charge_Id != Guid.Empty)
                 .Select(item => item.Invoice_Charge_Id)
                 .ToHashSet();
+
             var auditUser = updatedBy?.ToString(CultureInfo.InvariantCulture);
 
-            foreach (var charge in existing)
+            // PERMANENTLY DELETE REMOVED CHARGES
+            var removedCharges = existing
+                .Where(item => !incomingIds.Contains(item.Invoice_Charge_Id))
+                .ToList();
+
+            if (removedCharges.Count > 0)
             {
-                if (charge.DeletedAt == null && !incomingIds.Contains(charge.Invoice_Charge_Id))
-                {
-                    charge.DeletedBy = auditUser;
-                    charge.DeletedAt = now;
-                }
+                _dbContext.InvoiceCharges.RemoveRange(removedCharges);
             }
 
+            // UPDATE EXISTING CHARGES / INSERT NEW CHARGES
             foreach (var item in incoming)
             {
                 var charge = item.Invoice_Charge_Id == Guid.Empty
                     ? null
                     : existing.FirstOrDefault(existingCharge =>
                         existingCharge.Invoice_Charge_Id == item.Invoice_Charge_Id);
+
                 if (charge == null)
                 {
                     item.Id = 0;
+
                     item.Invoice_Charge_Id = item.Invoice_Charge_Id == Guid.Empty
                         ? Guid.NewGuid()
                         : item.Invoice_Charge_Id;
+
                     item.Invoice_Id = invoiceId;
+
                     item.CreatedBy = string.IsNullOrWhiteSpace(item.CreatedBy)
                         ? auditUser ?? string.Empty
                         : item.CreatedBy;
+
                     item.CreatedAt ??= now;
                     item.UpdatedBy = null;
                     item.UpdatedAt = null;
                     item.DeletedBy = null;
                     item.DeletedAt = null;
-                    _dbContext.InvoiceCharges.Add(item);
+
+                    await _dbContext.InvoiceCharges.AddAsync(item);
+
                     continue;
                 }
 
+                // UPDATE EXISTING CHARGE
                 charge.Charge_Id = item.Charge_Id;
                 charge.AddLessType = item.AddLessType;
                 charge.Percentage = item.Percentage;
@@ -582,9 +615,8 @@ namespace Erp.Repository.Implementation.Production
                 charge.Remarks = item.Remarks;
                 charge.UpdatedBy = auditUser;
                 charge.UpdatedAt = now;
-                charge.DeletedBy = null;
-                charge.DeletedAt = null;
             }
         }
+
     }
 }

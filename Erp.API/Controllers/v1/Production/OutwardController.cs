@@ -51,11 +51,11 @@ namespace Erp.API.Controllers.v1.Production
         }
 
         [HttpGet("AvailableInwards")]
-        public async Task<IActionResult> GetAvailableInwards()
+        public async Task<IActionResult> GetAvailableInwards([FromQuery] Guid? excludeOutwardId)
         {
             try
             {
-                var inwards = await _outwardService.GetAvailableInwards();
+                var inwards = await _outwardService.GetAvailableInwards(excludeOutwardId);
                 return Ok(ApiResponse<object>.SuccessResponse(inwards, "Available inwards fetched successfully..!"));
             }
             catch (Exception ex)
@@ -66,11 +66,11 @@ namespace Erp.API.Controllers.v1.Production
         }
 
         [HttpGet("InwardItems/{inwardId:guid}")]
-        public async Task<IActionResult> GetInwardItems(Guid inwardId)
+        public async Task<IActionResult> GetInwardItems(Guid inwardId, [FromQuery] Guid? excludeOutwardId)
         {
             try
             {
-                var items = await _outwardService.GetInwardItems(inwardId);
+                var items = await _outwardService.GetInwardItems(inwardId, excludeOutwardId);
                 return Ok(ApiResponse<object>.SuccessResponse(items, "Inward items fetched successfully..!"));
             }
             catch (Exception ex)
@@ -124,6 +124,10 @@ namespace Erp.API.Controllers.v1.Production
             {
                 return BadRequest(ApiResponse<string>.ErrorResponse(ex.Message, "Invalid outward quantities."));
             }
+            catch (InvalidOperationException ex)
+            {
+                return Conflict(ApiResponse<string>.ErrorResponse(null, ex.Message));
+            }
             catch (Exception ex)
             {
                 _logger.LogError(ex, "Error saving outward.");
@@ -156,6 +160,10 @@ namespace Erp.API.Controllers.v1.Production
             catch (ArgumentException ex)
             {
                 return BadRequest(ApiResponse<string>.ErrorResponse(ex.Message, "Invalid outward quantities."));
+            }
+            catch (InvalidOperationException ex)
+            {
+                return Conflict(ApiResponse<string>.ErrorResponse(null, ex.Message));
             }
             catch (Exception ex)
             {

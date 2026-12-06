@@ -17,8 +17,8 @@ namespace Erp.Services.Implementation.Production
         public Task<string> GenerateDocumentNumber() => _outwardRepository.GenerateNumber();
         public Task<List<OutwardDTO>> GetOutwards() => _outwardRepository.GetOutwards();
         public Task<OutwardDTO> GetOutward(Guid outwardId) => _outwardRepository.GetOutward(outwardId);
-        public Task<List<InwardMasterDTO>> GetAvailableInwards() => _outwardRepository.GetAvailableInwards();
-        public Task<List<OutwardDetailDTO>> GetInwardItems(Guid inwardId) => _outwardRepository.GetInwardItems(inwardId);
+        public Task<List<InwardMasterDTO>> GetAvailableInwards(Guid? excludeOutwardId = null) => _outwardRepository.GetAvailableInwards(excludeOutwardId);
+        public Task<List<OutwardDetailDTO>> GetInwardItems(Guid inwardId, Guid? excludeOutwardId = null) => _outwardRepository.GetInwardItems(inwardId, excludeOutwardId);
         public Task<OutwardDTO> Save(OutwardModel model) => _outwardRepository.Save(model);
         public Task<OutwardDTO> Update(OutwardModel model) => _outwardRepository.Update(model);
         public Task<bool> Delete(Guid outwardId, string? deletedBy) => _outwardRepository.Delete(outwardId, deletedBy);
