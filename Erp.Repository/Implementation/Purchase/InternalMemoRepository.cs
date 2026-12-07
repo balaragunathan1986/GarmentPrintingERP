@@ -46,7 +46,8 @@ namespace Erp.Repository.Implementation.Purchase
                         Reference_Number = memo.Reference_Number,
                         Unit_Or_Other = memo.Unit_Or_Other,
                         Return_Or_No = memo.Return_Or_No,
-                        Company_Name = company == null ? null : company.Company_Name
+                        Company_Name = company == null ? null : company.Company_Name,
+                        Supplier_Id = memo.Supplier_Id
                     }).ToListAsync();
         }
 
@@ -83,6 +84,7 @@ namespace Erp.Repository.Implementation.Purchase
             master.UpdatedAt = null;
             master.IsActive = true;
             master.IsDeleted = false;
+            master.Supplier_Id ??= null;
             db.InternalMemoMaster.Add(master);
             await db.SaveChangesAsync();
 
@@ -132,6 +134,7 @@ namespace Erp.Repository.Implementation.Purchase
             master.Requester_Id = source.Requester_Id;
             master.UpdatedBy = username;
             master.UpdatedAt = now;
+            master.Supplier_Id = source.Supplier_Id ?? null;
 
             db.InternalMemoDetails.RemoveRange(existing.Where(x => !incomingIds.Contains(x.InternalMemo_Details_Id)));
             foreach (var detail in details)

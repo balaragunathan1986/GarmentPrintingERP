@@ -26,6 +26,7 @@ namespace Erp.Domain.DTO.ProductionAndLogistics.Purchase
         public DateTime? UpdatedAt { get; set; }
         public bool IsActive { get; set; } = true;
         public bool IsDeleted { get; set; }
+        public Guid? Supplier_Id { get; set; }
     }
 
     [Table("InternalMemo_Details")]
@@ -61,5 +62,8 @@ namespace Erp.Domain.DTO.ProductionAndLogistics.Purchase
         public string? Reference_Number { get; set; }
         public string? Unit_Or_Other { get; set; }
         public string? Return_Or_No { get; set; }
+        public Guid? Supplier_Id { get; set; }
+
+
     }
 }

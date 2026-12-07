@@ -2212,3 +2212,11 @@ BEGIN
 
 END;
 GO
+
+
+alter table InternalMemo_Master add Supplier_Id  [uniqueidentifier] NULL
+
+
+
+ALTER TABLE [dbo].InternalMemo_Master  WITH CHECK ADD  CONSTRAINT [FK_InternalMemo_Master_supplier] FOREIGN KEY([Supplier_Id])
+REFERENCES [dbo].[Supplier] ([Supplier_Id])

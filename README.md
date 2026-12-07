@@ -18,6 +18,10 @@ Use `GET` and `POST` at `api/v1/purchase/InternalMemo`, and `GET`, `PUT`, and
 master or detail; preserve existing detail identifiers when updating. Optional
 GUID fields must be null rather than empty strings. Omitted existing details
 are removed, and deleting a memo is a soft delete.
+Create and update require a reference number, `Unit_Or_Other` of `U` or `O`,
+and at least one detail with item, UOM, color, size, and a positive quantity
+with at most three decimal places. Item/color/size combinations must be unique
+within a memo, even when the UOM differs.
 
 ## Quotation invoices
 
