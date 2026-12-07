@@ -60,18 +60,16 @@ namespace Erp.Repository.Implementation.Master
 
         public async Task<bool> Delete(Guid Item_Id, string? DeletedBy)
         {
-            var item = await _dbcontext.Item.FirstOrDefaultAsync(existing =>
-                existing.Item_Id == Item_Id && existing.DeletedAt == null);
-
-            if (item == null)
+            
+            var itm = await _dbcontext.Item.FirstOrDefaultAsync(item => item.Item_Id == Item_Id);
+            if (itm != null)
             {
-                return false;
+                _dbcontext.Item.Remove(itm);
+                await _dbcontext.SaveChangesAsync();
+                return true;
             }
 
-            item.DeletedBy = DeletedBy;
-            item.DeletedAt = DateTime.UtcNow;
-            await _dbcontext.SaveChangesAsync();
-            return true;
+            return false;
         }
     }
 }

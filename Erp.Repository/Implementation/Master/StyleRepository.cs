@@ -57,19 +57,15 @@ namespace Erp.Repository.Implementation.Master
 
         public async Task<bool> Delete(Guid StyleId, string? DeletedBy)
         {
-            var style = await _dbcontext.Style.FirstOrDefaultAsync(existing =>
-                existing.StyleId == StyleId && !existing.IsDeleted && existing.DeletedAt == null);
-
-            if (style == null)
+            var sty = await _dbcontext.Style.FirstOrDefaultAsync(item => item.StyleId == StyleId);
+            if (sty != null)
             {
-                return false;
+                _dbcontext.Style.Remove(sty);
+                await _dbcontext.SaveChangesAsync();
+                return true;
             }
 
-            style.DeletedBy = DeletedBy;
-            style.DeletedAt = DateTime.UtcNow;
-            style.IsDeleted = true;
-            await _dbcontext.SaveChangesAsync();
-            return true;
+            return false;
         }
     }
 }
