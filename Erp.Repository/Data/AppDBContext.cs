@@ -100,6 +100,8 @@ namespace Erp.Repository.Data
         public DbSet<PurchaseReceiptDetailDTO> PurchaseReceiptDetails { get; set; }
         public DbSet<InternalMemoMasterDTO> InternalMemoMaster { get; set; }
         public DbSet<InternalMemoDetailDTO> InternalMemoDetails { get; set; }
+        public DbSet<InternalMemoReturnMasterDTO> InternalMemoReturnMaster { get; set; }
+        public DbSet<InternalMemoReturnDetailDTO> InternalMemoReturnDetails { get; set; }
         public DbSet<StockDetailDTO> StockDetails { get; set; }
         #endregion
 

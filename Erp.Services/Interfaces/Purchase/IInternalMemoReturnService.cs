@@ -1,0 +1,13 @@
+using Erp.Domain.DTO.ProductionAndLogistics.Purchase;
+
+namespace Erp.Services.Interfaces.Purchase
+{
+    public interface IInternalMemoReturnService
+    {
+        Task<string> GenerateNumber();
+        Task<List<InternalMemoReturnListDTO>> List();
+        Task<InternalMemoReturnModel?> Get(Guid id);
+        Task<InternalMemoReturnModel> Create(InternalMemoReturnModel model, string username);
+        Task<bool> Update(Guid id, InternalMemoReturnModel model, string username);
+    }
+}

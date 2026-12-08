@@ -23,6 +23,23 @@ and at least one detail with item, UOM, color, size, and a positive quantity
 with at most three decimal places. Item/color/size combinations must be unique
 within a memo, even when the UOM differs.
 
+## Internal memo returns
+
+Run `Erp.Repository\DBScripts\InternalMemoReturn.sql` after `InternalMemo.sql`
+and before deploying. It creates the return tables if absent; existing tables
+must already match the script. The return menu uses the Internal Memo permission.
+
+Returns are entered independently of an original memo and quantities are not
+limited by an original memo. Numbers are assigned on save as
+`IMR-<financial-year>-<five-digit sequence>`; `GET
+api/v1/purchase/InternalMemoReturn/generateNumber` only previews the next number.
+The API supports `GET` and `POST` at `api/v1/purchase/InternalMemoReturn`,
+and `GET` and `PUT` at `api/v1/purchase/InternalMemoReturn/{id}`. Create and
+update accept `master` and `details`, using the same new and existing detail
+identifier rules as internal memos. Supplier, reference number, unit/other,
+and at least one item with UOM, color, size, and positive quantity (up to three
+decimal places) are required. Duplicate item/color/size combinations are rejected.
+
 ## Quotation invoices
 
 Before deploying the invoice/quotation conversion changes, run
