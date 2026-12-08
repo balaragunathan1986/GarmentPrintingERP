@@ -128,6 +128,10 @@ namespace Erp.API.Controllers.v1.Purchase
                     ? Ok(ApiResponse<object>.SuccessResponse(true, "Internal memo deleted successfully."))
                     : NotFound(ApiResponse<string>.ErrorResponse(null, "Internal memo not found."));
             }
+            catch (ArgumentException ex)
+            {
+                return BadRequest(ApiResponse<string>.ErrorResponse(null, ex.Message));
+            }
             catch (Exception ex)
             {
                 logger.LogError(ex, "Error deleting internal memo {MemoId}.", id);

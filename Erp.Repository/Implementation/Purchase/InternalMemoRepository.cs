@@ -119,6 +119,11 @@ namespace Erp.Repository.Implementation.Purchase
             if (incomingIds.Count != incomingIds.Distinct().Count()
                 || incomingIds.Any(x => existing.All(y => y.InternalMemo_Details_Id != x)))
                 throw new ArgumentException("Invalid memo detail identifiers.");
+            var removedIds = existing.Where(x => !incomingIds.Contains(x.InternalMemo_Details_Id))
+                .Select(x => x.InternalMemo_Details_Id).ToList();
+            if (removedIds.Count > 0 && await db.InternalMemoReturnDetails
+                .AnyAsync(x => x.InternalMemo_Details_Id != null && removedIds.Contains(x.InternalMemo_Details_Id.Value)))
+                throw new ArgumentException("Items referenced by a memo return cannot be removed.");
 
             var source = model.Master!;
             var now = DateTime.UtcNow;
@@ -169,15 +174,21 @@ namespace Erp.Repository.Implementation.Purchase
 
         public async Task<bool> Delete(Guid id, string username)
         {
-            await using var transaction = await db.Database.BeginTransactionAsync();
+            await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable);
 
             try
             {
                 var memo = await db.InternalMemoMaster
-                    .FirstOrDefaultAsync(x => x.InternalMemo_Id == id);
+                    .FromSqlInterpolated($"SELECT * FROM dbo.InternalMemo_Master WITH (UPDLOCK, HOLDLOCK) WHERE InternalMemo_Id = {id}")
+                    .FirstOrDefaultAsync();
 
                 if (memo == null)
                     return false;
+                if (await db.InternalMemoReturnMaster.AnyAsync(x => x.InternalMemo_Id == id) ||
+                    await db.InternalMemoReturnDetails.AnyAsync(x => x.InternalMemo_Id == id ||
+                        db.InternalMemoDetails.Any(detail => detail.InternalMemo_Id == id &&
+                            detail.InternalMemo_Details_Id == x.InternalMemo_Details_Id)))
+                    throw new ArgumentException("An internal memo referenced by a return cannot be deleted.");
 
                 // Delete Internal Memo Details first
                 var details = await db.InternalMemoDetails

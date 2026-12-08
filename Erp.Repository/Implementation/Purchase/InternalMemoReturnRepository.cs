@@ -59,6 +59,7 @@ namespace Erp.Repository.Implementation.Purchase
                 .Select(x => (int?)x.Id).FirstOrDefaultAsync();
             if (userId == null) throw new UnauthorizedAccessException("User not found.");
             await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable);
+            await ValidateNewReturn(model);
             var now = DateTime.UtcNow;
             var master = model.Master!;
             master.Id = 0;
@@ -103,6 +104,22 @@ namespace Erp.Repository.Implementation.Purchase
                 incoming.Any(x => existing.All(y => y.InternalMemoReturn_Details_Id != x)))
                 throw new ArgumentException("Invalid return detail identifiers.");
             var source = model.Master!;
+            if (source.InternalMemo_Id != master.InternalMemo_Id)
+                throw new ArgumentException("The original internal memo cannot be changed after saving.");
+            if (master.InternalMemo_Id != null)
+            {
+                if (source.Supplier_Id != master.Supplier_Id)
+                    throw new ArgumentException("The supplier cannot be changed on a linked return.");
+                foreach (var detail in details)
+                {
+                    var original = existing.FirstOrDefault(x => x.InternalMemoReturn_Details_Id == detail.InternalMemoReturn_Details_Id);
+                    if (original == null || detail.InternalMemo_Id != original.InternalMemo_Id ||
+                        detail.InternalMemo_Details_Id != original.InternalMemo_Details_Id ||
+                        detail.Item_Id != original.Item_Id || detail.Color_Id != original.Color_Id ||
+                        detail.Size_Id != original.Size_Id || detail.UOM_Id != original.UOM_Id)
+                        throw new ArgumentException("Return items must match the saved internal memo items.");
+                }
+            }
             var now = DateTime.UtcNow;
             master.InternalMemoReturn_Date = source.InternalMemoReturn_Date;
             master.Reference_Number = source.Reference_Number;
@@ -139,6 +156,31 @@ namespace Erp.Repository.Implementation.Purchase
             await db.SaveChangesAsync();
             await transaction.CommitAsync();
             return true;
+        }
+
+        private async Task ValidateNewReturn(InternalMemoReturnModel model)
+        {
+            var master = model.Master!;
+            if (master.InternalMemo_Id == null || master.InternalMemo_Id == Guid.Empty)
+                throw new ArgumentException("Select an internal memo for this return.");
+            var memo = await db.InternalMemoMaster.AsNoTracking()
+                .FirstOrDefaultAsync(x => x.InternalMemo_Id == master.InternalMemo_Id && !x.IsDeleted);
+            if (memo == null || memo.Return_Or_No != "Y" || memo.Supplier_Id != master.Supplier_Id)
+                throw new ArgumentException("The selected internal memo must belong to the supplier and be marked for return.");
+            var originals = await db.InternalMemoDetails.AsNoTracking()
+                .Where(x => x.InternalMemo_Id == master.InternalMemo_Id).ToListAsync();
+            var details = model.Details!;
+            if (details.Any(x => x.InternalMemo_Id != master.InternalMemo_Id || x.InternalMemo_Details_Id == null ||
+                x.InternalMemo_Details_Id == Guid.Empty) ||
+                details.Select(x => x.InternalMemo_Details_Id).Distinct().Count() != details.Count)
+                throw new ArgumentException("Each return item must reference a different item on the selected internal memo.");
+            foreach (var detail in details)
+            {
+                var original = originals.FirstOrDefault(x => x.InternalMemo_Details_Id == detail.InternalMemo_Details_Id);
+                if (original == null || original.Item_Id != detail.Item_Id || original.Color_Id != detail.Color_Id ||
+                    original.Size_Id != detail.Size_Id || original.UOM_Id != detail.UOM_Id)
+                    throw new ArgumentException("Return items must match the selected internal memo.");
+            }
         }
     }
 }
