@@ -187,10 +187,11 @@ namespace Erp.Repository.Implementation.Production
                     .ToHashSet();
                 var updatedBy = model.UpdatedBy ?? model.CreatedBy;
 
+             
+
                 foreach (var existingDetail in existingDetails.Where(detail => !retainedIds.Contains(detail.JobOrder_Details_Id)))
                 {
-                    existingDetail.DeletedBy = updatedBy;
-                    existingDetail.DeletedAt = now;
+                    _dbContext.JobOrderDetails.RemoveRange(existingDetail);
                 }
 
                 foreach (var detail in incomingDetails)

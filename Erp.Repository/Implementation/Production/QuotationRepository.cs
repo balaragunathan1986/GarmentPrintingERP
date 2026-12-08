@@ -251,9 +251,9 @@ namespace Erp.Repository.Implementation.Production
 
                 foreach (var existingDetail in existingDetails.Where(detail => !retainedIds.Contains(detail.Quotation_Details_Id)))
                 {
-                    existingDetail.DeletedBy = updatedBy;
-                    existingDetail.DeletedAt = now;
+                    _dbContext.QuotationDetails.RemoveRange(existingDetail);
                 }
+                          
 
                 foreach (var detail in incomingDetails)
                 {
