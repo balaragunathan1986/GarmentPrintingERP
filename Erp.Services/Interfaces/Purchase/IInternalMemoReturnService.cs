@@ -9,5 +9,6 @@ namespace Erp.Services.Interfaces.Purchase
         Task<InternalMemoReturnModel?> Get(Guid id);
         Task<InternalMemoReturnModel> Create(InternalMemoReturnModel model, string username);
         Task<bool> Update(Guid id, InternalMemoReturnModel model, string username);
+        Task<bool> Delete(Guid id);
     }
 }

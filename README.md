@@ -29,8 +29,12 @@ Run `Erp.Repository\DBScripts\InternalMemoReturn.sql` after `InternalMemo.sql`
 and before deploying. It creates the return tables if absent; existing tables
 must already match the script. The return menu uses the Internal Memo permission.
 
-Returns are entered independently of an original memo and quantities are not
-limited by an original memo. Numbers are assigned on save as
+New returns must reference an internal memo for the selected supplier whose
+Return flag is `Y`. Return items are selected from that memo, and their original
+memo and detail identifiers are saved. Return quantities are entered by the
+user and are not capped by the memo quantity. Existing independent returns
+remain editable. A saved linked return keeps its supplier, memo and item
+identities; referenced memo details cannot be deleted. Numbers are assigned on save as
 `IMR-<financial-year>-<five-digit sequence>`; `GET
 api/v1/purchase/InternalMemoReturn/generateNumber` only previews the next number.
 The API supports `GET` and `POST` at `api/v1/purchase/InternalMemoReturn`,

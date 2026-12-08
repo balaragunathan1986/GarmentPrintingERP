@@ -158,6 +158,21 @@ namespace Erp.Repository.Implementation.Purchase
             return true;
         }
 
+        public async Task<bool> Delete(Guid id)
+        {
+            await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable);
+            var master = await db.InternalMemoReturnMaster
+                .FromSqlInterpolated($"SELECT * FROM dbo.InternalMemoReturn_Master WITH (UPDLOCK, HOLDLOCK) WHERE InternalMemoReturn_Id = {id}")
+                .FirstOrDefaultAsync(x => !x.IsDeleted);
+            if (master == null) return false;
+            var details = await db.InternalMemoReturnDetails.Where(x => x.InternalMemoReturn_Id == id).ToListAsync();
+            db.InternalMemoReturnDetails.RemoveRange(details);
+            db.InternalMemoReturnMaster.Remove(master);
+            await db.SaveChangesAsync();
+            await transaction.CommitAsync();
+            return true;
+        }
+
         private async Task ValidateNewReturn(InternalMemoReturnModel model)
         {
             var master = model.Master!;

@@ -90,6 +90,25 @@ namespace Erp.API.Controllers.v1.Purchase
             }
         }
 
+        [HttpDelete("{id:guid}")]
+        public async Task<IActionResult> Delete(Guid id)
+        {
+            var username = User.Identity?.Name;
+            if (string.IsNullOrWhiteSpace(username)) return Unauthorized();
+            if (username.Length > 100) return BadRequest(ApiResponse<string>.ErrorResponse(null, "Username cannot exceed 100 characters."));
+            try
+            {
+                return await service.Delete(id)
+                    ? Ok(ApiResponse<object>.SuccessResponse(true, "Return deleted."))
+                    : NotFound(ApiResponse<string>.ErrorResponse(null, "Return not found."));
+            }
+            catch (Exception ex)
+            {
+                logger.LogError(ex, "Error deleting internal memo return {ReturnId}.", id);
+                return StatusCode(500, ApiResponse<string>.ErrorResponse(null, "Failed to delete return."));
+            }
+        }
+
         private static string? Validate(InternalMemoReturnModel model)
         {
             if (model.Master == null || model.Details == null) return "Master and details are required.";

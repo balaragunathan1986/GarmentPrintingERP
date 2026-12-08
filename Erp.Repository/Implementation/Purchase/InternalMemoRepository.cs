@@ -111,6 +111,7 @@ namespace Erp.Repository.Implementation.Purchase
                 .FromSqlInterpolated($"SELECT * FROM dbo.InternalMemo_Master WITH (UPDLOCK, HOLDLOCK) WHERE InternalMemo_Id = {id}")
                 .FirstOrDefaultAsync(x => !x.IsDeleted);
             if (master == null) return false;
+            await EnsureNoReturns(id);
 
             var existing = await db.InternalMemoDetails.Where(x => x.InternalMemo_Id == id).ToListAsync();
             var details = model.Details!;
@@ -119,12 +120,6 @@ namespace Erp.Repository.Implementation.Purchase
             if (incomingIds.Count != incomingIds.Distinct().Count()
                 || incomingIds.Any(x => existing.All(y => y.InternalMemo_Details_Id != x)))
                 throw new ArgumentException("Invalid memo detail identifiers.");
-            var removedIds = existing.Where(x => !incomingIds.Contains(x.InternalMemo_Details_Id))
-                .Select(x => x.InternalMemo_Details_Id).ToList();
-            if (removedIds.Count > 0 && await db.InternalMemoReturnDetails
-                .AnyAsync(x => x.InternalMemo_Details_Id != null && removedIds.Contains(x.InternalMemo_Details_Id.Value)))
-                throw new ArgumentException("Items referenced by a memo return cannot be removed.");
-
             var source = model.Master!;
             var now = DateTime.UtcNow;
             master.InternalMemo_Date = source.InternalMemo_Date;
@@ -184,11 +179,7 @@ namespace Erp.Repository.Implementation.Purchase
 
                 if (memo == null)
                     return false;
-                if (await db.InternalMemoReturnMaster.AnyAsync(x => x.InternalMemo_Id == id) ||
-                    await db.InternalMemoReturnDetails.AnyAsync(x => x.InternalMemo_Id == id ||
-                        db.InternalMemoDetails.Any(detail => detail.InternalMemo_Id == id &&
-                            detail.InternalMemo_Details_Id == x.InternalMemo_Details_Id)))
-                    throw new ArgumentException("An internal memo referenced by a return cannot be deleted.");
+                await EnsureNoReturns(id);
 
                 // Delete Internal Memo Details first
                 var details = await db.InternalMemoDetails
@@ -214,6 +205,15 @@ namespace Erp.Repository.Implementation.Purchase
                 await transaction.RollbackAsync();
                 throw;
             }
+        }
+
+        private async Task EnsureNoReturns(Guid id)
+        {
+            if (await db.InternalMemoReturnMaster.AnyAsync(x => x.InternalMemo_Id == id) ||
+                await db.InternalMemoReturnDetails.AnyAsync(x => x.InternalMemo_Id == id ||
+                    db.InternalMemoDetails.Any(detail => detail.InternalMemo_Id == id &&
+                        detail.InternalMemo_Details_Id == x.InternalMemo_Details_Id)))
+                throw new ArgumentException("An internal memo referenced by a return cannot be changed or deleted.");
         }
 
     }

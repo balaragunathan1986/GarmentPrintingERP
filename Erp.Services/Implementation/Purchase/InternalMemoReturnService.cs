@@ -11,5 +11,6 @@ namespace Erp.Services.Implementation.Purchase
         public Task<InternalMemoReturnModel?> Get(Guid id) => repository.Get(id);
         public Task<InternalMemoReturnModel> Create(InternalMemoReturnModel model, string username) => repository.Create(model, username);
         public Task<bool> Update(Guid id, InternalMemoReturnModel model, string username) => repository.Update(id, model, username);
+        public Task<bool> Delete(Guid id) => repository.Delete(id);
     }
 }
