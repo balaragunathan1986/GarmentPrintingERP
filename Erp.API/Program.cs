@@ -1,4 +1,5 @@
 using Erp.Repository.Data;
+using Erp.API.Filters;
 using Erp.Repository.Implementation.Account;
 using Erp.Repository.Implementation.Master;
 using Erp.Repository.Implementation.Production;
@@ -54,7 +55,8 @@ builder.Services.AddDbContext<AppDBContext>(options =>
 
 
 // ✅ Controllers
-builder.Services.AddControllers();
+builder.Services.AddScoped<MasterNameValidationFilter>();
+builder.Services.AddControllers(options => options.Filters.AddService<MasterNameValidationFilter>());
 
 
 // ✅ Use Swashbuckle (SwaggerGen) only

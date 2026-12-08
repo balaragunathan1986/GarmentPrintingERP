@@ -6,7 +6,12 @@ using System.Threading.Tasks;
 
 namespace Erp.Domain.Model
 {
-    public class ApiResponse<T>
+    public interface IApiResponse
+    {
+        bool success { get; }
+    }
+
+    public class ApiResponse<T> : IApiResponse
     {
         public bool success { get; set; }
         public string? message { get; set; }
