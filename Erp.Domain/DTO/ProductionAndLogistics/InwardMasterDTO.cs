@@ -22,6 +22,9 @@ namespace Erp.Domain.DTO.ProductionAndLogistics
 
         [NotMapped]
         public string? Supplier_Name { get; set; }
+
+        [NotMapped]
+        public int? Company_Id { get; set; }
     }
 
     [Table("Inward_Item")]
