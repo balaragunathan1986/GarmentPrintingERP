@@ -1,5 +1,4 @@
 using Erp.Repository.Data;
-using Erp.API.Filters;
 using Erp.Repository.Implementation.Account;
 using Erp.Repository.Implementation.Master;
 using Erp.Repository.Implementation.Production;
@@ -55,8 +54,7 @@ builder.Services.AddDbContext<AppDBContext>(options =>
 
 
 // ✅ Controllers
-builder.Services.AddScoped<MasterNameValidationFilter>();
-builder.Services.AddControllers(options => options.Filters.AddService<MasterNameValidationFilter>());
+builder.Services.AddControllers();
 
 
 // ✅ Use Swashbuckle (SwaggerGen) only
@@ -122,7 +120,7 @@ builder.Services.AddCors(options =>
 
 // ✅ Services and Repositories Middleware
 // Add services to the container.
-builder.Services.AddTransient<IAccountService,AccountService>();
+builder.Services.AddTransient<IAccountService, AccountService>();
 #region Masters Services
 builder.Services.AddTransient<IUomService, UomService>();
 builder.Services.AddTransient<IDepartmentService, DepartmentService>();
@@ -164,9 +162,8 @@ builder.Services.AddTransient<IOutwardService, OutwardService>();
 builder.Services.AddTransient<IInvoiceService, InvoiceService>();
 builder.Services.AddTransient<IPaymentService, PaymentService>();
 builder.Services.AddTransient<IPurchaseService, PurchaseService>();
+
 builder.Services.AddTransient<IPurchaseReceiptService, PurchaseReceiptService>();
-builder.Services.AddTransient<IInternalMemoService, InternalMemoService>();
-builder.Services.AddTransient<IInternalMemoReturnService, InternalMemoReturnService>();
 #endregion
 
 // Add Repository to the container.
@@ -201,7 +198,7 @@ builder.Services.AddTransient<IPaymentVoucherRepository, PaymentVoucherRepositor
 builder.Services.AddTransient<IBillingRepository, BillingRepository>();
 builder.Services.AddTransient<IBillingReceiptRepository, BillingReceiptRepository>();
 builder.Services.AddTransient<IDashboardRepository, DashboardRepository>();
-builder.Services.AddTransient<IWagesRepository,WagesRepository>();
+builder.Services.AddTransient<IWagesRepository, WagesRepository>();
 builder.Services.AddTransient<IReportsRepository, ReportsRepository>();
 builder.Services.AddTransient<IQuotationRepository, QuotationRepository>();
 builder.Services.AddTransient<IIssueRepository, IssueRepository>();
@@ -212,8 +209,6 @@ builder.Services.AddTransient<IInvoiceRepository, InvoiceRepository>();
 builder.Services.AddTransient<IPaymentRepository, PaymentRepository>();
 builder.Services.AddTransient<IPurchaseRepository, PurchaseRepository>();
 builder.Services.AddTransient<IPurchaseReceiptRepository, PurchaseReceiptRepository>();
-builder.Services.AddTransient<IInternalMemoRepository, InternalMemoRepository>();
-builder.Services.AddTransient<IInternalMemoReturnRepository, InternalMemoReturnRepository>();
 #endregion
 
 builder.Services.AddControllers();
@@ -222,9 +217,6 @@ builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen();
 
 var app = builder.Build();
-var webRootPath = app.Environment.WebRootPath
-    ?? Path.Combine(app.Environment.ContentRootPath, "wwwroot");
-Directory.CreateDirectory(webRootPath);
 
 //  ✅ Swagger UI
 // Configure the HTTP request pipeline.
@@ -235,13 +227,17 @@ if (!app.Environment.IsProduction())
 }
 
 app.UseHttpsRedirection();
+
+app.UseDefaultFiles();
 app.UseStaticFiles();
 
 //  ✅ Important: enable authentication before authorization
 app.UseCors("AllowCORS");
+app.UseStaticFiles();
 app.UseAuthentication();
 app.UseAuthorization();
 
 app.MapControllers();
+app.MapFallbackToFile("index.html");
 
 app.Run();
