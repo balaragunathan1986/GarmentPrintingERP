@@ -515,31 +515,42 @@ namespace Erp.Repository.Implementation.Production
             await _dbContext.PaymentDetails.AddRangeAsync(details);
         }
 
-        private async Task ReplaceDetails(Guid paymentId, List<PaymentDetailDTO> incoming, int? updatedBy, DateTime now)
+
+        private async Task ReplaceDetails(
+            Guid paymentId,
+            List<PaymentDetailDTO> incoming,
+            int? updatedBy,
+            DateTime now)
         {
             var existing = await _dbContext.PaymentDetails
                 .Where(detail => detail.Payment_Id == paymentId)
                 .ToListAsync();
+
             var incomingIds = incoming
                 .Where(detail => detail.PaymentDetail_Id != Guid.Empty)
                 .Select(detail => detail.PaymentDetail_Id)
                 .ToHashSet();
-            if (incomingIds.Count != incoming.Count(detail => detail.PaymentDetail_Id != Guid.Empty))
+
+            if (incomingIds.Count != incoming.Count(detail =>
+                detail.PaymentDetail_Id != Guid.Empty))
             {
-                throw new ArgumentException("Payment detail identifiers must be unique.");
+                throw new ArgumentException(
+                    "Payment detail identifiers must be unique.");
             }
 
             var auditUser = updatedBy?.ToString(CultureInfo.InvariantCulture);
 
-            foreach (var detail in existing)
+            // PERMANENTLY DELETE REMOVED DETAILS
+            var removedDetails = existing
+                .Where(detail => !incomingIds.Contains(detail.PaymentDetail_Id))
+                .ToList();
+
+            if (removedDetails.Count > 0)
             {
-                if (detail.DeletedAt == null && !incomingIds.Contains(detail.PaymentDetail_Id))
-                {
-                    detail.DeletedBy = auditUser;
-                    detail.DeletedAt = now;
-                }
+                _dbContext.PaymentDetails.RemoveRange(removedDetails);
             }
 
+            // UPDATE EXISTING DETAILS / INSERT NEW DETAILS
             foreach (var item in incoming)
             {
                 var detail = item.PaymentDetail_Id == Guid.Empty
@@ -552,18 +563,23 @@ namespace Erp.Repository.Implementation.Production
                     item.PaymentDetailID = 0;
                     item.PaymentDetail_Id = Guid.NewGuid();
                     item.Payment_Id = paymentId;
+
                     item.CreatedBy = string.IsNullOrWhiteSpace(item.CreatedBy)
                         ? auditUser ?? string.Empty
                         : item.CreatedBy;
+
                     item.CreatedAt ??= now;
                     item.UpdatedBy = null;
                     item.UpdatedAt = null;
                     item.DeletedBy = null;
                     item.DeletedAt = null;
-                    _dbContext.PaymentDetails.Add(item);
+
+                    await _dbContext.PaymentDetails.AddAsync(item);
+
                     continue;
                 }
 
+                // UPDATE EXISTING DETAIL
                 detail.Invoice_Id = item.Invoice_Id;
                 detail.InvoiceAmount = item.InvoiceAmount;
                 detail.PreviousPaidAmount = item.PreviousPaidAmount;
@@ -571,10 +587,9 @@ namespace Erp.Repository.Implementation.Production
                 detail.Remarks = item.Remarks;
                 detail.UpdatedBy = auditUser;
                 detail.UpdatedAt = now;
-                detail.DeletedBy = null;
-                detail.DeletedAt = null;
             }
         }
+
 
         private async Task AddCharges(Guid paymentId, List<PaymentChargeDTO> charges, int? createdBy, DateTime now)
         {
@@ -597,30 +612,42 @@ namespace Erp.Repository.Implementation.Production
             await _dbContext.PaymentCharges.AddRangeAsync(charges);
         }
 
-        private async Task ReplaceCharges(Guid paymentId, List<PaymentChargeDTO> incoming, int? updatedBy, DateTime now)
+
+        private async Task ReplaceCharges(
+            Guid paymentId,
+            List<PaymentChargeDTO> incoming,
+            int? updatedBy,
+            DateTime now)
         {
             var existing = await _dbContext.PaymentCharges
                 .Where(charge => charge.Payment_Id == paymentId)
                 .ToListAsync();
+
             var incomingIds = incoming
                 .Where(charge => charge.Payment_Charge_Id != Guid.Empty)
                 .Select(charge => charge.Payment_Charge_Id)
                 .ToHashSet();
-            if (incomingIds.Count != incoming.Count(charge => charge.Payment_Charge_Id != Guid.Empty))
+
+            if (incomingIds.Count != incoming.Count(charge =>
+                charge.Payment_Charge_Id != Guid.Empty))
             {
-                throw new ArgumentException("Payment charge identifiers must be unique.");
+                throw new ArgumentException(
+                    "Payment charge identifiers must be unique.");
             }
 
             var auditUser = updatedBy?.ToString(CultureInfo.InvariantCulture);
-            foreach (var charge in existing)
+
+            // PERMANENTLY DELETE REMOVED CHARGES
+            var removedCharges = existing
+                .Where(charge => !incomingIds.Contains(charge.Payment_Charge_Id))
+                .ToList();
+
+            if (removedCharges.Count > 0)
             {
-                if (charge.DeletedAt == null && !incomingIds.Contains(charge.Payment_Charge_Id))
-                {
-                    charge.DeletedBy = auditUser;
-                    charge.DeletedAt = now;
-                }
+                _dbContext.PaymentCharges.RemoveRange(removedCharges);
             }
 
+            // UPDATE EXISTING CHARGES / INSERT NEW CHARGES
             foreach (var item in incoming)
             {
                 var charge = item.Payment_Charge_Id == Guid.Empty
@@ -633,18 +660,23 @@ namespace Erp.Repository.Implementation.Production
                     item.Id = 0;
                     item.Payment_Charge_Id = Guid.NewGuid();
                     item.Payment_Id = paymentId;
+
                     item.CreatedBy = string.IsNullOrWhiteSpace(item.CreatedBy)
                         ? auditUser ?? string.Empty
                         : item.CreatedBy;
+
                     item.CreatedAt ??= now;
                     item.UpdatedBy = null;
                     item.UpdatedAt = null;
                     item.DeletedBy = null;
                     item.DeletedAt = null;
-                    _dbContext.PaymentCharges.Add(item);
+
+                    await _dbContext.PaymentCharges.AddAsync(item);
+
                     continue;
                 }
 
+                // UPDATE EXISTING CHARGE
                 charge.Charge_Id = item.Charge_Id;
                 charge.AddLessType = item.AddLessType;
                 charge.Percentage = item.Percentage;
@@ -652,9 +684,8 @@ namespace Erp.Repository.Implementation.Production
                 charge.Remarks = item.Remarks;
                 charge.UpdatedBy = auditUser;
                 charge.UpdatedAt = now;
-                charge.DeletedBy = null;
-                charge.DeletedAt = null;
             }
         }
+
     }
 }
