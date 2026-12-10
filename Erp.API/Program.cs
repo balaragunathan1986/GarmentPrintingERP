@@ -164,6 +164,8 @@ builder.Services.AddTransient<IPaymentService, PaymentService>();
 builder.Services.AddTransient<IPurchaseService, PurchaseService>();
 
 builder.Services.AddTransient<IPurchaseReceiptService, PurchaseReceiptService>();
+builder.Services.AddTransient<IInternalMemoService, InternalMemoService>();
+builder.Services.AddTransient<IInternalMemoReturnService, InternalMemoReturnService>();
 #endregion
 
 // Add Repository to the container.
@@ -209,6 +211,8 @@ builder.Services.AddTransient<IInvoiceRepository, InvoiceRepository>();
 builder.Services.AddTransient<IPaymentRepository, PaymentRepository>();
 builder.Services.AddTransient<IPurchaseRepository, PurchaseRepository>();
 builder.Services.AddTransient<IPurchaseReceiptRepository, PurchaseReceiptRepository>();
+builder.Services.AddTransient<IInternalMemoRepository, InternalMemoRepository>();
+builder.Services.AddTransient<IInternalMemoReturnRepository, InternalMemoReturnRepository>();
 #endregion
 
 builder.Services.AddControllers();
