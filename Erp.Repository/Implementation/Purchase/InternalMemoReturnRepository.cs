@@ -14,7 +14,8 @@ namespace Erp.Repository.Implementation.Purchase
         {
             var today = DateTime.Today;
             var year = today.Month <= 3 ? today.Year - 1 : today.Year;
-            var prefix = $"IMR-{year}-";
+            var configuredPrefix = await DocumentNumberGenerator.GetPrefix(db, nameof(Utility.Costants.InternalMemoReturn));
+            var prefix = $"{configuredPrefix}-{year}-";
             var pattern = prefix + "%";
             var rows = lockForSave
                 ? db.InternalMemoReturnMaster.FromSqlInterpolated(

@@ -7,14 +7,19 @@ namespace Erp.Repository.Data
     {
         public static async Task<string> Generate(AppDBContext db, string entryType, IQueryable<string?> numbers)
         {
-            var normalizedType = entryType.ToLowerInvariant();
-            var prefix = await db.DocumentPrefixes.AsNoTracking()
-                .Where(entry => entry.Document_Name.Replace(" ", "").ToLower() == normalizedType && entry.IsActive && !entry.IsDeleted)
-                .Select(entry => entry.Prefix.Trim())
-                .SingleAsync();
+            var prefix = await GetPrefix(db, entryType);
 
             var lastNumber = await OrderBySequence(numbers).FirstOrDefaultAsync();
             return CommonFunctions.GenerateDocumentNumber(prefix, CommonFunctions.GetTransactionNumber(lastNumber));
+        }
+
+        public static async Task<string> GetPrefix(AppDBContext db, string entryType)
+        {
+            var normalizedType = entryType.ToLowerInvariant();
+            return await db.DocumentPrefixes.AsNoTracking()
+                .Where(entry => entry.Document_Name.Replace(" ", "").ToLower() == normalizedType && entry.IsActive && !entry.IsDeleted)
+                .Select(entry => entry.Prefix.Trim())
+                .SingleAsync();
         }
 
         internal static IOrderedQueryable<string?> OrderBySequence(IQueryable<string?> numbers) =>
