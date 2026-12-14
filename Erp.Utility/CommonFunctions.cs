@@ -16,8 +16,10 @@ namespace Erp.Utility
         public static int GetTransactionNumber(string? number)
         {
             if (number == null) return 0;
-            var SplitNumber =  number.Substring(number.Length - 5);
-            return Convert.ToInt32(SplitNumber);
+            var separator = number.LastIndexOf('-');
+            if (separator < 0 || !int.TryParse(number[(separator + 1)..], out var sequence) || sequence < 0)
+                throw new FormatException($"Invalid document number: {number}");
+            return sequence;
         }
         public static string GenerateDocumentNumber(string prefix, int sequenceNumber)
         {

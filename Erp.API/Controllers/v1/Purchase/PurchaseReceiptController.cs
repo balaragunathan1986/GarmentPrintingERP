@@ -76,6 +76,10 @@ namespace Erp.API.Controllers.v1.Purchase
                 return Ok(ApiResponse<object>.SuccessResponse(
                     details, "Purchase details fetched successfully."));
             }
+            catch (ArgumentException ex)
+            {
+                return BadRequest(ApiResponse<string>.ErrorResponse(null, ex.Message));
+            }
             catch (Exception ex)
             {
                 _logger.LogError(ex, "Error fetching details for purchase {PurchaseId}.", purchaseId);
@@ -230,9 +234,9 @@ namespace Erp.API.Controllers.v1.Purchase
                     || detail.Rejected_Qty < 0
                     || detail.Shortage_Qty < 0
                     || detail.Rate < 0
-                    || detail.Accepted_Qty + detail.Rejected_Qty > detail.Received_Qty))
+                    || detail.Accepted_Qty + detail.Rejected_Qty + detail.Shortage_Qty != detail.Received_Qty))
             {
-                return "Receipt details require a purchase detail and non-negative quantities and rate; accepted plus rejected quantity cannot exceed received quantity.";
+                return "Receipt details require non-negative quantities and rate, and received quantity must equal accepted plus rejected plus shortage quantity.";
             }
 
             if (receipt.PurchaseReceipt_Details

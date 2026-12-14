@@ -31,6 +31,7 @@ namespace Erp.Repository.Implementation.Setting
             {
                 current.EnableCuttingPercentage = settings.EnableCuttingPercentage;
                 current.ShowQuotationRemarks = settings.ShowQuotationRemarks;
+                current.EnableOutwardGatePassOnFirstPrint = settings.EnableOutwardGatePassOnFirstPrint;
                 await _dbcontext.SaveChangesAsync();
                 return current;
             }
@@ -50,6 +51,7 @@ namespace Erp.Repository.Implementation.Setting
 
             existing.EnableCuttingPercentage = settings.EnableCuttingPercentage;
             existing.ShowQuotationRemarks = settings.ShowQuotationRemarks;
+            existing.EnableOutwardGatePassOnFirstPrint = settings.EnableOutwardGatePassOnFirstPrint;
             await _dbcontext.SaveChangesAsync();
             return existing;
         }

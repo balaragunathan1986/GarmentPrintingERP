@@ -11,5 +11,6 @@ namespace Erp.Domain.DTO
         public int Id { get; set; }
         public bool EnableCuttingPercentage { get; set; }
         public bool? ShowQuotationRemarks { get; set; }
+        public bool EnableOutwardGatePassOnFirstPrint { get; set; }
     }
 }

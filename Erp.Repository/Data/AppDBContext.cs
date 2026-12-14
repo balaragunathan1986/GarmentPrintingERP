@@ -35,6 +35,7 @@ namespace Erp.Repository.Data
         public DbSet<EmployeeDTO> Employee { get; set; }
         public DbSet<PaymentModeDTO> PaymentMode { get; set; }
         public DbSet<GeneralSettingsDTO> GeneralSettings { get; set; }
+        public DbSet<DocumentPrefixDTO> DocumentPrefixes { get; set; }
         public DbSet<PaymentTermsDTO> PaymentTerms { get; set; }
         public DbSet<CompanyDTO> Company { get; set; }
         public DbSet<BankDetailsDTO> BankDetails { get; set; }
@@ -101,8 +102,19 @@ namespace Erp.Repository.Data
         public DbSet<PurchaseChargeDTO> PurchaseCharges { get; set; }
         public DbSet<PurchaseReceiptMasterDTO> PurchaseReceiptMaster { get; set; }
         public DbSet<PurchaseReceiptDetailDTO> PurchaseReceiptDetails { get; set; }
-        public DbSet<OpeningStockDTO> OpeningStocks { get; set; }
+        public DbSet<PurchaseReturnMasterDTO> PurchaseReturnMaster { get; set; }
+        public DbSet<PurchaseReturnDetailDTO> PurchaseReturnDetails { get; set; }
+        public DbSet<PurchaseReturnChargeDTO> PurchaseReturnCharges { get; set; }
+        public DbSet<PurchaseReturnStockAllocationDTO> PurchaseReturnStockAllocations { get; set; }
+        public DbSet<PurchaseInvoiceMasterDTO> PurchaseInvoiceMaster { get; set; }
+        public DbSet<PurchaseInvoiceDetailDTO> PurchaseInvoiceDetails { get; set; }
+        public DbSet<PurchaseInvoiceChargeDTO> PurchaseInvoiceCharges { get; set; }
+        public DbSet<InternalMemoMasterDTO> InternalMemoMaster { get; set; }
+        public DbSet<InternalMemoDetailDTO> InternalMemoDetails { get; set; }
+        public DbSet<InternalMemoReturnMasterDTO> InternalMemoReturnMaster { get; set; }
+        public DbSet<InternalMemoReturnDetailDTO> InternalMemoReturnDetails { get; set; }
         public DbSet<StockDetailDTO> StockDetails { get; set; }
+        public DbSet<OpeningStockDTO> OpeningStocks { get; set; }
         #endregion
 
         protected override void OnModelCreating(ModelBuilder modelBuilder)
@@ -150,8 +162,8 @@ namespace Erp.Repository.Data
             modelBuilder.Entity<PurchaseChargeDTO>();
             modelBuilder.Entity<PurchaseReceiptMasterDTO>();
             modelBuilder.Entity<PurchaseReceiptDetailDTO>();
-            modelBuilder.Entity<OpeningStockDTO>();
             modelBuilder.Entity<StockDetailDTO>();
+            modelBuilder.Entity<OpeningStockDTO>();
 
             modelBuilder.Entity<ProductionBatchListDTO>().HasNoKey();
             modelBuilder.Entity<JobReceiptListDTO>().HasNoKey();

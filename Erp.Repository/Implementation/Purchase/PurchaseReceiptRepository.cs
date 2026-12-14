@@ -16,17 +16,8 @@ namespace Erp.Repository.Implementation.Purchase
             _dbContext = dbContext;
         }
 
-        public async Task<string> GenerateNumber()
-        {
-            var lastNumber = await _dbContext.PurchaseReceiptMaster
-                .OrderByDescending(receipt => receipt.Receipt_No)
-                .Select(receipt => receipt.Receipt_No)
-                .FirstOrDefaultAsync();
-
-            return Utility.CommonFunctions.GenerateDocumentNumber(
-                Utility.Costants.PurchaseReceipt,
-                Utility.CommonFunctions.GetTransactionNumber(lastNumber));
-        }
+        public Task<string> GenerateNumber() => DocumentNumberGenerator.Generate(_dbContext, nameof(Utility.Costants.PurchaseReceipt),
+            _dbContext.PurchaseReceiptMaster.Select(x => x.Receipt_No));
 
         public async Task<List<PurchaseReceiptMasterDTO>> GetReceipts(
             string? searchText,
@@ -135,6 +126,11 @@ namespace Erp.Repository.Implementation.Purchase
                     Accepted_Qty = receiptDetail.Accepted_Qty,
                     Rejected_Qty = receiptDetail.Rejected_Qty,
                     Shortage_Qty = receiptDetail.Shortage_Qty,
+                    Return_Qty = receiptDetail.Return_Qty,
+                    Receivable_Qty = receiptDetail.Receivable_Qty,
+                    Debit_Qty = receiptDetail.Debit_Qty,
+                    Invoiced_Qty = receiptDetail.Invoiced_Qty,
+                    Bal_Qty = receiptDetail.Bal_Qty,
                     Rate = receiptDetail.Rate,
                     Remarks = receiptDetail.Remarks,
                     CreatedBy = receiptDetail.CreatedBy,
@@ -155,6 +151,20 @@ namespace Erp.Repository.Implementation.Purchase
                         - receiptDetail.Received_Qty
                 }).ToListAsync();
 
+            var detailIds = details.Select(x => x.Purchase_Detail_Id).Distinct().ToList();
+            var netReceivedQuantities = await PurchaseReceiptBalance.GetNetReceivedQuantities(_dbContext, detailIds);
+            var legacy = await PurchaseReturnRepository.LegacyReturnPurchaseIds(_dbContext, details.Select(x => x.Purchase_Id).Distinct().ToList());
+            foreach (var detail in details)
+            {
+                detail.Balance_Reconciled = !legacy.Contains(detail.Purchase_Id);
+                if (detail.Balance_Reconciled)
+                {
+                    var currentNetQty = detail.Received_Qty - (detail.Receivable_Qty ?? 0m);
+                    detail.Previously_Received_Qty =
+                        netReceivedQuantities.GetValueOrDefault(detail.Purchase_Detail_Id) - currentNetQty;
+                }
+            }
+
             return new PurchaseReceiptViewModel
             {
                 PurchaseReceipt_Master = master,
@@ -164,7 +174,8 @@ namespace Erp.Repository.Implementation.Purchase
 
         public async Task<List<PurchaseReceiptDetailDTO>> GetPurchaseDetails(Guid purchaseId)
         {
-            return await (
+            await PurchaseReturnRepository.EnsureNoLegacyReturns(_dbContext, new List<Guid> { purchaseId });
+            var details = await (
                 from purchase in _dbContext.PurchaseMaster.AsNoTracking()
                 join purchaseDetail in _dbContext.PurchaseDetails.AsNoTracking()
                     on purchase.Purchase_Id equals purchaseDetail.Purchase_Id
@@ -185,21 +196,30 @@ namespace Erp.Repository.Implementation.Purchase
                     Color_Id = purchaseDetail.Color_Id,
                     Size_Id = purchaseDetail.Size_Id,
                     Ordered_Qty = purchaseDetail.Quantity,
-                    Previously_Received_Qty = purchaseDetail.Received_Qty,
+                    Previously_Received_Qty = 0,
                     Rate = purchaseDetail.Rate
                 }).ToListAsync();
+            var netReceivedQuantities = await PurchaseReceiptBalance.GetNetReceivedQuantities(
+                _dbContext,
+                details.Select(detail => detail.Purchase_Detail_Id).ToList());
+            foreach (var detail in details)
+                detail.Previously_Received_Qty =
+                    netReceivedQuantities.GetValueOrDefault(detail.Purchase_Detail_Id);
+            return details;
         }
 
         public async Task<PurchaseReceiptViewModel> Save(PurchaseReceiptViewModel model)
         {
             var source = model.PurchaseReceipt_Master
                 ?? throw new ArgumentException("PurchaseReceipt_Master is required.");
+            ValidateSupplierDc(source);
             var sourceDetails = model.PurchaseReceipt_Details
                 ?? throw new ArgumentException("PurchaseReceipt_Details is required.");
             if (sourceDetails.Count == 0)
             {
                 throw new ArgumentException("At least one purchase receipt detail is required.");
             }
+            ValidateReceiptQuantities(sourceDetails);
 
             if (string.IsNullOrWhiteSpace(source.Receipt_No))
             {
@@ -223,7 +243,7 @@ namespace Erp.Repository.Implementation.Purchase
             await using var transaction = await _dbContext.Database.BeginTransactionAsync();
             try
             {
-                var purchaseDetails = await _dbContext.PurchaseDetails
+                var purchaseDetails = await _dbContext.PurchaseDetails.FromSqlRaw("SELECT * FROM dbo.Purchase_Detail WITH (UPDLOCK, HOLDLOCK)")
                     .Where(detail => purchaseDetailIds.Contains(detail.Purchase_Detail_Id)
                         && detail.DeletedAt == null)
                     .ToListAsync();
@@ -233,6 +253,7 @@ namespace Erp.Repository.Implementation.Purchase
                 }
 
                 var purchaseIds = purchaseDetails.Select(detail => detail.Purchase_Id).Distinct().ToList();
+                await PurchaseReturnRepository.EnsureNoLegacyReturns(_dbContext, purchaseIds);
                 var purchases = await _dbContext.PurchaseMaster
                     .Where(purchase => purchaseIds.Contains(purchase.Purchase_Id)
                         && purchase.DeletedAt == null)
@@ -260,6 +281,10 @@ namespace Erp.Repository.Implementation.Purchase
                 }
 
                 var now = DateTime.UtcNow;
+                await PurchaseReceiptBalance.Update(_dbContext, purchaseDetails);
+                var netReceivedQuantities = await PurchaseReceiptBalance.GetNetReceivedQuantities(
+                    _dbContext,
+                    purchaseDetailIds);
                 var receiptId = Guid.NewGuid();
                 var receipt = new PurchaseReceiptMasterDTO
                 {
@@ -290,7 +315,11 @@ namespace Erp.Repository.Implementation.Purchase
                         detail.Purchase_Detail_Id == sourceDetail.Purchase_Detail_Id);
                     var item = itemsById[purchaseDetail.Item_Id];
                     var receivedQty = sourceDetail.Received_Qty;
-                    purchaseDetail.Received_Qty += receivedQty;
+                    var acceptedQty = sourceDetail.Accepted_Qty;
+                    var rejectedQty = sourceDetail.Rejected_Qty;
+                    if (netReceivedQuantities.GetValueOrDefault(purchaseDetail.Purchase_Detail_Id) + receivedQty
+                        > purchaseDetail.Quantity)
+                        throw new ArgumentException("Received quantity cannot exceed the ordered quantity.");
                     purchaseDetail.UpdatedBy = source.CreatedBy;
                     purchaseDetail.UpdatedAt = now;
 
@@ -309,18 +338,19 @@ namespace Erp.Repository.Implementation.Purchase
                         CreatedAt = now
                     });
 
-                    if (receivedQty > 0)
+                    // 1. Accepted Stock
+                    if (acceptedQty > 0)
                     {
                         stockDetails.Add(new StockDetailDTO
                         {
                             Stock_Id = Guid.NewGuid(),
-                            StockNo = receipt.Receipt_No,
+                            StockNo = receipt.Receipt_No, // GR-2026-00001
                             ItemId = purchaseDetail.Item_Id,
                             ColorId = purchaseDetail.Color_Id,
                             SizeId = purchaseDetail.Size_Id,
-                            Qty = receivedQty,
+                            Qty = acceptedQty,
                             Rate = sourceDetail.Rate,
-                            BalQty = receivedQty,
+                            BalQty = acceptedQty,
                             StockDate = receipt.Receipt_Date,
                             Company_Id = receipt.Company_Id,
                             Uom_Id = purchaseDetail.UOM_Id ?? item.Uom_Id,
@@ -334,11 +364,44 @@ namespace Erp.Repository.Implementation.Purchase
                             CreatedAt = now
                         });
                     }
+
+                    // 2. Rejected Stock
+                    if (rejectedQty > 0)
+                    {
+                        // Change GR to RG
+                        var rejectedStockNo = "RG" + receipt.Receipt_No.Substring(2);
+
+                        stockDetails.Add(new StockDetailDTO
+                        {
+                            Stock_Id = Guid.NewGuid(),
+                            StockNo = rejectedStockNo, // RG-2026-00001
+                            ItemId = purchaseDetail.Item_Id,
+                            ColorId = purchaseDetail.Color_Id,
+                            SizeId = purchaseDetail.Size_Id,
+                            Qty = rejectedQty,
+                            Rate = sourceDetail.Rate,
+                            BalQty = rejectedQty,
+                            StockDate = receipt.Receipt_Date,
+                            Company_Id = receipt.Company_Id,
+                            Uom_Id = purchaseDetail.UOM_Id ?? item.Uom_Id,
+                            SupplierId = receipt.Supplier_Id,
+                            Remarks = sourceDetail.Remarks ?? receipt.Remarks,
+                            MarkupRate = 0,
+                            ItemCode = item.Item_Code,
+                            IsActive = true,
+                            IsDeleted = false,
+                            CreatedBy = source.CreatedBy,
+                            CreatedAt = now
+                        });
+                    }
+                    /////
+
                 }
 
                 await _dbContext.PurchaseReceiptDetails.AddRangeAsync(receiptDetails);
                 await _dbContext.StockDetails.AddRangeAsync(stockDetails);
                 await _dbContext.SaveChangesAsync();
+                await PurchaseReceiptBalance.Update(_dbContext, purchaseDetails);
                 await transaction.CommitAsync();
 
                 return (await GetReceipt(receiptId))!;
@@ -350,66 +413,142 @@ namespace Erp.Repository.Implementation.Purchase
             }
         }
 
+
         public async Task<bool> Delete(Guid receiptId, string? deletedBy)
         {
-            await using var transaction = await _dbContext.Database.BeginTransactionAsync();
+            await using var transaction =
+                await _dbContext.Database.BeginTransactionAsync();
+
             try
             {
+                // 1. Get Purchase Receipt
                 var receipt = await _dbContext.PurchaseReceiptMaster
-                    .FirstOrDefaultAsync(row => row.PurchaseReceipt_Id == receiptId
-                        && row.DeletedAt == null);
+                    .FromSqlRaw(
+                        "SELECT * FROM dbo.PurchaseReceipt_Master WITH (UPDLOCK, HOLDLOCK)")
+                    .FirstOrDefaultAsync(row =>
+                        row.PurchaseReceipt_Id == receiptId &&
+                        row.DeletedAt == null);
+
                 if (receipt == null)
-                {
                     return false;
-                }
 
-                var details = await _dbContext.PurchaseReceiptDetails
-                    .Where(row => row.PurchaseReceipt_Id == receiptId && row.DeletedAt == null)
-                    .ToListAsync();
-                var purchaseDetailIds = details.Select(row => row.Purchase_Detail_Id).ToList();
-                var purchaseDetails = await _dbContext.PurchaseDetails
-                    .Where(row => purchaseDetailIds.Contains(row.Purchase_Detail_Id))
-                    .ToDictionaryAsync(row => row.Purchase_Detail_Id);
-                var stockRows = await _dbContext.StockDetails
-                    .Where(row => row.StockNo == receipt.Receipt_No && !row.IsDeleted)
-                    .ToListAsync();
-
-                if (stockRows.Any(row => (row.BalQty ?? row.Qty) != row.Qty))
+                // 2. Check Purchase Return History
+                if (await _dbContext.PurchaseReturnMaster
+                    .AnyAsync(x => x.PurchaseReceipt_Id == receiptId))
                 {
                     throw new ArgumentException(
-                        "Stock from this receipt has already been used; the receipt cannot be deleted.");
+                        "This receipt has purchase return history and cannot be deleted.");
                 }
+                if (await HasPurchaseInvoices(receiptId))
+                    throw new ArgumentException("This receipt has purchase invoices and cannot be deleted.");
 
-                var now = DateTime.UtcNow;   
+                // 3. Generate Accepted and Rejected Stock Numbers
+                var acceptedStockNo = receipt.Receipt_No;
 
-                var grndetails = await _dbContext.PurchaseReceiptDetails
-                                     .Where(x =>
-                                         x.PurchaseReceipt_Id == receipt.PurchaseReceipt_Id)
-                                     .ToListAsync();
-
-                if (grndetails.Any())
+                if (string.IsNullOrWhiteSpace(acceptedStockNo) ||
+                    acceptedStockNo.Length < 3)
                 {
-                    _dbContext.PurchaseReceiptDetails.RemoveRange(grndetails);
+                    throw new ArgumentException("Invalid receipt number.");
                 }
 
-                // ============================
-                // Delete Outward Master
-                // ============================
+                var rejectedStockNo = "RG" + acceptedStockNo.Substring(2);
 
+                // 4. Get Receipt Details
+                var details = await _dbContext.PurchaseReceiptDetails
+                    .Where(row =>
+                        row.PurchaseReceipt_Id == receiptId &&
+                        row.DeletedAt == null)
+                    .ToListAsync();
+
+                var purchaseDetailIds = details
+                    .Select(row => row.Purchase_Detail_Id)
+                    .Distinct()
+                    .ToList();
+
+                // 5. Lock Purchase Details
+                var purchaseDetails = await _dbContext.PurchaseDetails
+                    .FromSqlRaw(
+                        "SELECT * FROM dbo.Purchase_Detail WITH (UPDLOCK, HOLDLOCK)")
+                    .Where(row =>
+                        purchaseDetailIds.Contains(row.Purchase_Detail_Id))
+                    .ToDictionaryAsync(row => row.Purchase_Detail_Id);
+
+                if (purchaseDetails.Count != purchaseDetailIds.Count)
+                {
+                    throw new ArgumentException(
+                        "One or more linked purchase details were not found.");
+                }
+
+                // 6. Get BOTH Accepted and Rejected Stock
+                var stockRows = await _dbContext.StockDetails
+                    .FromSqlRaw(
+                        "SELECT * FROM dbo.StockDetail WITH (UPDLOCK, HOLDLOCK)")
+                    .Where(row =>
+                        (row.StockNo == acceptedStockNo ||
+                         row.StockNo == rejectedStockNo) &&
+                        row.Company_Id == receipt.Company_Id &&
+                        row.SupplierId == receipt.Supplier_Id)
+                    .ToListAsync();
+
+                // 7. Check Whether Stock Has Already Been Used
+                if (stockRows.Any(row =>
+                    (row.BalQty ?? row.Qty) != row.Qty ||
+                    (row.AllotedQty ?? 0) > 0))
+                {
+                    throw new ArgumentException(
+                        "Stock from this receipt has already been used or allocated; the receipt cannot be deleted.");
+                }
+
+                var now = DateTime.UtcNow;
+                await PurchaseReceiptBalance.Update(_dbContext, purchaseDetails.Values.ToList());
+                var netReceivedQuantities = await PurchaseReceiptBalance.GetNetReceivedQuantities(
+                    _dbContext,
+                    purchaseDetailIds);
+
+                // 8. Restore Purchase Received Quantity
+                foreach (var group in details.GroupBy(row => row.Purchase_Detail_Id))
+                {
+                    var purchaseDetail = purchaseDetails[group.Key];
+
+                    var removedQty = group.Sum(row => row.Received_Qty);
+
+                    if (netReceivedQuantities.GetValueOrDefault(group.Key) < removedQty)
+                    {
+                        throw new ArgumentException(
+                            "This receipt cannot be deleted because its received quantity is no longer available.");
+                    }
+
+                    purchaseDetail.UpdatedBy = deletedBy;
+                    purchaseDetail.UpdatedAt = now;
+                }
+
+                // 9. Permanently Delete Accepted and Rejected Stock
+                if (stockRows.Any())
+                {
+                    _dbContext.StockDetails.RemoveRange(stockRows);
+                }
+
+                // 10. Permanently Delete ALL Receipt Details
+                var allReceiptDetails = await _dbContext.PurchaseReceiptDetails
+                    .Where(x => x.PurchaseReceipt_Id == receiptId)
+                    .ToListAsync();
+
+                if (allReceiptDetails.Any())
+                {
+                    _dbContext.PurchaseReceiptDetails
+                        .RemoveRange(allReceiptDetails);
+                }
+
+                // 11. Permanently Delete Receipt Master
                 _dbContext.PurchaseReceiptMaster.Remove(receipt);
 
-                foreach (var stock in stockRows)
-                {
-                    stock.IsDeleted = true;
-                    stock.DeletedBy = deletedBy;
-                    stock.DeletedAt = now;
-                }
-
-                receipt.DeletedBy = deletedBy;
-                receipt.DeletedAt = now;
-
+                // 12. Save Changes
                 await _dbContext.SaveChangesAsync();
+                await PurchaseReceiptBalance.Update(_dbContext, purchaseDetails.Values.ToList());
+
+                // 13. Commit Transaction
                 await transaction.CommitAsync();
+
                 return true;
             }
             catch
@@ -419,36 +558,65 @@ namespace Erp.Repository.Implementation.Purchase
             }
         }
 
+
         public async Task<PurchaseReceiptViewModel> Update(PurchaseReceiptViewModel model)
         {
             var source = model.PurchaseReceipt_Master
                 ?? throw new ArgumentException("PurchaseReceipt_Master is required.");
+            ValidateSupplierDc(source);
             var sourceDetails = model.PurchaseReceipt_Details
                 ?? throw new ArgumentException("PurchaseReceipt_Details is required.");
+            if (sourceDetails.Count == 0)
+                throw new ArgumentException("At least one purchase receipt detail is required.");
+            ValidateReceiptQuantities(sourceDetails);
 
             await using var transaction = await _dbContext.Database.BeginTransactionAsync();
             try
             {
-                var receipt = await _dbContext.PurchaseReceiptMaster
+                var receipt = await _dbContext.PurchaseReceiptMaster.FromSqlRaw("SELECT * FROM dbo.PurchaseReceipt_Master WITH (UPDLOCK, HOLDLOCK)")
                     .FirstOrDefaultAsync(row => row.PurchaseReceipt_Id == source.PurchaseReceipt_Id
                         && row.DeletedAt == null)
                     ?? throw new ArgumentException("Purchase receipt not found.");
+                if (await _dbContext.PurchaseReturnMaster.AnyAsync(x => x.PurchaseReceipt_Id == receipt.PurchaseReceipt_Id && x.DeletedAt == null))
+                    throw new ArgumentException("This receipt has a purchase return and cannot be edited.");
+                if (await HasPurchaseInvoices(receipt.PurchaseReceipt_Id))
+                    throw new ArgumentException("This receipt has purchase invoices and cannot be edited.");
 
                 var existingDetails = await _dbContext.PurchaseReceiptDetails
                     .Where(row => row.PurchaseReceipt_Id == receipt.PurchaseReceipt_Id
                         && row.DeletedAt == null)
                     .ToListAsync();
+                var existingPurchaseDetailIds = existingDetails
+                    .Select(row => row.Purchase_Detail_Id)
+                    .ToHashSet();
+                if (sourceDetails.Count != existingDetails.Count
+                    || sourceDetails.Select(row => row.Purchase_Detail_Id).Distinct().Count() != sourceDetails.Count
+                    || sourceDetails.Any(row => !existingPurchaseDetailIds.Contains(row.Purchase_Detail_Id)))
+                {
+                    throw new ArgumentException("Receipt items cannot be added or removed when updating.");
+                }
+
                 var purchaseDetailIds = existingDetails.Select(row => row.Purchase_Detail_Id).ToList();
-                var purchaseDetails = await _dbContext.PurchaseDetails
+                var purchaseDetails = await _dbContext.PurchaseDetails.FromSqlRaw("SELECT * FROM dbo.Purchase_Detail WITH (UPDLOCK, HOLDLOCK)")
                     .Where(row => purchaseDetailIds.Contains(row.Purchase_Detail_Id))
                     .ToDictionaryAsync(row => row.Purchase_Detail_Id);
-                var stockRows = await _dbContext.StockDetails
-                    .Where(row => row.StockNo == receipt.Receipt_No && !row.IsDeleted)
+                if (purchaseDetails.Count != purchaseDetailIds.Count)
+                    throw new ArgumentException("One or more linked purchase details were not found.");
+                if (receipt.Receipt_No.Length < 3)
+                    throw new ArgumentException("Invalid receipt number.");
+
+                var rejectedStockNo = "RG" + receipt.Receipt_No.Substring(2);
+                var stockRows = await _dbContext.StockDetails.FromSqlRaw("SELECT * FROM dbo.StockDetail WITH (UPDLOCK, HOLDLOCK)")
+                    .Where(row => (row.StockNo == receipt.Receipt_No || row.StockNo == rejectedStockNo)
+                        && row.Company_Id == receipt.Company_Id
+                        && row.SupplierId == receipt.Supplier_Id)
                     .ToListAsync();
                 var itemIds = purchaseDetails.Values.Select(row => row.Item_Id).Distinct().ToList();
                 var itemsById = await _dbContext.Item
                     .Where(item => itemIds.Contains(item.Item_Id))
                     .ToDictionaryAsync(item => item.Item_Id);
+                if (itemsById.Count != itemIds.Count)
+                    throw new ArgumentException("One or more purchase items were not found.");
 
                 var now = DateTime.UtcNow;
                 receipt.Receipt_Date = source.Receipt_Date == default ? receipt.Receipt_Date : source.Receipt_Date;
@@ -459,6 +627,10 @@ namespace Erp.Repository.Implementation.Purchase
                 receipt.Remarks = source.Remarks;
                 receipt.UpdatedBy = source.UpdatedBy ?? source.CreatedBy;
                 receipt.UpdatedAt = now;
+                await PurchaseReceiptBalance.Update(_dbContext, purchaseDetails.Values.ToList());
+                var netReceivedQuantities = await PurchaseReceiptBalance.GetNetReceivedQuantities(
+                    _dbContext,
+                    purchaseDetailIds);
 
                 foreach (var sourceDetail in sourceDetails)
                 {
@@ -466,7 +638,6 @@ namespace Erp.Repository.Implementation.Purchase
                         row.Purchase_Detail_Id == sourceDetail.Purchase_Detail_Id)
                         ?? throw new ArgumentException("Receipt items cannot be added or removed when updating.");
                     var purchaseDetail = purchaseDetails[existing.Purchase_Detail_Id];
-                    var item = itemsById[purchaseDetail.Item_Id];
 
                     var oldQty = existing.Received_Qty;
                     var newQty = sourceDetail.Received_Qty;
@@ -474,13 +645,13 @@ namespace Erp.Repository.Implementation.Purchase
 
                     if (delta != 0)
                     {
-                        if (purchaseDetail.Received_Qty + delta > purchaseDetail.Quantity)
+                        if (netReceivedQuantities.GetValueOrDefault(purchaseDetail.Purchase_Detail_Id) + delta
+                            > purchaseDetail.Quantity)
                         {
                             throw new ArgumentException(
                                 "Received quantity cannot exceed the ordered quantity.");
                         }
 
-                        purchaseDetail.Received_Qty += delta;
                         purchaseDetail.UpdatedBy = receipt.UpdatedBy;
                         purchaseDetail.UpdatedAt = now;
                     }
@@ -493,59 +664,162 @@ namespace Erp.Repository.Implementation.Purchase
                     existing.Remarks = sourceDetail.Remarks;
                     existing.UpdatedBy = receipt.UpdatedBy;
                     existing.UpdatedAt = now;
+                }
 
-                    var stock = stockRows.FirstOrDefault(row =>
-                        row.ItemId == purchaseDetail.Item_Id
-                        && row.ColorId == purchaseDetail.Color_Id
-                        && row.SizeId == purchaseDetail.Size_Id);
-
-                    if (stock == null)
+                var stockTargets = sourceDetails
+                    .SelectMany(sourceDetail =>
                     {
-                        if (newQty > 0)
+                        var purchaseDetail = purchaseDetails[sourceDetail.Purchase_Detail_Id];
+                        var item = itemsById[purchaseDetail.Item_Id];
+                        var uomId = purchaseDetail.UOM_Id ?? item.Uom_Id;
+                        var remarks = sourceDetail.Remarks ?? receipt.Remarks;
+                        return new[]
                         {
-                            _dbContext.StockDetails.Add(new StockDetailDTO
+                            new
                             {
-                                Stock_Id = Guid.NewGuid(),
                                 StockNo = receipt.Receipt_No,
-                                ItemId = purchaseDetail.Item_Id,
-                                ColorId = purchaseDetail.Color_Id,
-                                SizeId = purchaseDetail.Size_Id,
-                                Qty = newQty,
+                                ItemId = (Guid?)purchaseDetail.Item_Id,
+                                purchaseDetail.Color_Id,
+                                purchaseDetail.Size_Id,
                                 Rate = sourceDetail.Rate,
-                                BalQty = newQty,
-                                StockDate = receipt.Receipt_Date,
-                                Company_Id = receipt.Company_Id,
-                                Uom_Id = purchaseDetail.UOM_Id ?? item.Uom_Id,
-                                SupplierId = receipt.Supplier_Id,
-                                Remarks = sourceDetail.Remarks ?? receipt.Remarks,
-                                MarkupRate = 0,
+                                Uom_Id = uomId,
+                                Qty = sourceDetail.Accepted_Qty,
                                 ItemCode = item.Item_Code,
-                                IsActive = true,
-                                IsDeleted = false,
-                                CreatedBy = receipt.UpdatedBy,
-                                CreatedAt = now
-                            });
+                                Remarks = remarks,
+                            },
+                            new
+                            {
+                                StockNo = rejectedStockNo,
+                                ItemId = (Guid?)purchaseDetail.Item_Id,
+                                purchaseDetail.Color_Id,
+                                purchaseDetail.Size_Id,
+                                Rate = sourceDetail.Rate,
+                                Uom_Id = uomId,
+                                Qty = sourceDetail.Rejected_Qty,
+                                ItemCode = item.Item_Code,
+                                Remarks = remarks,
+                            },
+                        };
+                    })
+                    .Where(target => target.Qty > 0)
+                    .GroupBy(target => (
+                        target.StockNo,
+                        target.ItemId,
+                        target.Color_Id,
+                        target.Size_Id,
+                        target.Rate,
+                        target.Uom_Id))
+                    .ToDictionary(
+                        group => group.Key,
+                        group => (
+                            Quantity: group.Sum(target => target.Qty),
+                            ItemCode: group.First().ItemCode,
+                            Remarks: group.First().Remarks));
+
+                var stockKeys = stockRows
+                    .Select(stock => (
+                        StockNo: stock.StockNo,
+                        ItemId: stock.ItemId,
+                        Color_Id: stock.ColorId,
+                        Size_Id: stock.SizeId,
+                        Rate: stock.Rate ?? 0m,
+                        Uom_Id: stock.Uom_Id))
+                    .Concat(stockTargets.Keys)
+                    .Distinct()
+                    .ToList();
+
+                foreach (var key in stockKeys)
+                {
+                    stockTargets.TryGetValue(key, out var target);
+                    var targetQty = target.Quantity;
+                    var matchingRows = stockRows.Where(stock =>
+                            stock.StockNo == key.StockNo
+                            && stock.ItemId == key.ItemId
+                            && stock.ColorId == key.Color_Id
+                            && stock.SizeId == key.Size_Id
+                            && (stock.Rate ?? 0) == key.Rate
+                            && stock.Uom_Id == key.Uom_Id)
+                        .ToList();
+                    var activeRows = matchingRows
+                        .Where(stock => stock.IsActive && !stock.IsDeleted)
+                        .ToList();
+                    var currentQty = activeRows.Sum(stock => stock.Qty);
+                    var stockUsed = matchingRows.Any(stock =>
+                        (stock.BalQty ?? stock.Qty) != stock.Qty
+                        || (stock.AllotedQty ?? 0) > 0);
+
+                    if (targetQty == 0)
+                    {
+                        if (stockUsed)
+                            throw new ArgumentException("Stock from this receipt has already been used; its accepted or rejected stock cannot be removed.");
+                        if (matchingRows.Count > 0)
+                            _dbContext.StockDetails.RemoveRange(matchingRows);
+                        continue;
+                    }
+
+                    if (currentQty != targetQty && stockUsed)
+                        throw new ArgumentException("Stock from this receipt has already been used; its accepted or rejected quantity cannot be changed.");
+
+                    if (currentQty == targetQty)
+                    {
+                        if (!stockUsed)
+                        {
+                            foreach (var stock in activeRows)
+                            {
+                                stock.StockDate = receipt.Receipt_Date;
+                                stock.Remarks = target.Remarks ?? receipt.Remarks;
+                                stock.UpdatedBy = receipt.UpdatedBy;
+                                stock.UpdatedAt = now;
+                            }
+                            var inactiveRows = matchingRows.Except(activeRows).ToList();
+                            if (inactiveRows.Count > 0)
+                                _dbContext.StockDetails.RemoveRange(inactiveRows);
                         }
                         continue;
                     }
 
-                    if (delta != 0 && (stock.BalQty ?? stock.Qty) != stock.Qty)
+                    var stockToKeep = activeRows.FirstOrDefault() ?? matchingRows.FirstOrDefault();
+                    if (stockToKeep == null)
                     {
-                        throw new ArgumentException(
-                            "Stock from this receipt has already been used; received quantity cannot be changed.");
+                        stockToKeep = new StockDetailDTO
+                        {
+                            Stock_Id = Guid.NewGuid(),
+                            CreatedBy = receipt.UpdatedBy,
+                            CreatedAt = now,
+                        };
+                        _dbContext.StockDetails.Add(stockToKeep);
+                    }
+                    else
+                    {
+                        var duplicates = matchingRows
+                            .Where(stock => stock.Stock_Id != stockToKeep.Stock_Id)
+                            .ToList();
+                        if (duplicates.Count > 0)
+                            _dbContext.StockDetails.RemoveRange(duplicates);
                     }
 
-                    stock.Qty = newQty;
-                    stock.BalQty = newQty;
-                    stock.Rate = sourceDetail.Rate;
-                    stock.StockDate = receipt.Receipt_Date;
-                    stock.Remarks = sourceDetail.Remarks ?? receipt.Remarks;
-                    stock.IsDeleted = newQty <= 0;
-                    stock.UpdatedBy = receipt.UpdatedBy;
-                    stock.UpdatedAt = now;
+                    stockToKeep.StockNo = key.StockNo;
+                    stockToKeep.ItemId = key.ItemId;
+                    stockToKeep.ColorId = key.Color_Id;
+                    stockToKeep.SizeId = key.Size_Id;
+                    stockToKeep.Qty = targetQty;
+                    stockToKeep.Rate = key.Rate;
+                    stockToKeep.BalQty = targetQty;
+                    stockToKeep.StockDate = receipt.Receipt_Date;
+                    stockToKeep.Company_Id = receipt.Company_Id;
+                    stockToKeep.Uom_Id = key.Uom_Id;
+                    stockToKeep.SupplierId = receipt.Supplier_Id;
+                    stockToKeep.Remarks = target.Remarks ?? receipt.Remarks;
+                    stockToKeep.MarkupRate = 0;
+                    stockToKeep.ItemCode = target.ItemCode;
+                    stockToKeep.IsActive = true;
+                    stockToKeep.IsDeleted = false;
+                    stockToKeep.UpdatedBy = receipt.UpdatedBy;
+                    stockToKeep.UpdatedAt = now;
                 }
 
                 await _dbContext.SaveChangesAsync();
+                await PurchaseReceiptBalance.Update(_dbContext, purchaseDetails.Values.ToList());
                 await transaction.CommitAsync();
 
                 return (await GetReceipt(receipt.PurchaseReceipt_Id))!;
@@ -556,5 +830,34 @@ namespace Erp.Repository.Implementation.Purchase
                 throw;
             }
         }
+
+        private Task<bool> HasPurchaseInvoices(Guid receiptId) =>
+            (from detail in _dbContext.PurchaseInvoiceDetails
+             join master in _dbContext.PurchaseInvoiceMaster on detail.PurchaseInvoice_Id equals master.PurchaseInvoice_Id
+             join receipt in _dbContext.PurchaseReceiptDetails on detail.PurchaseReceipt_Detail_Id equals (Guid?)receipt.PurchaseReceipt_Detail_Id
+             where receipt.PurchaseReceipt_Id == receiptId && detail.DeletedAt == null && master.DeletedDate == null
+             select detail.Id).AnyAsync();
+
+        private static void ValidateSupplierDc(PurchaseReceiptMasterDTO source)
+        {
+            if (string.IsNullOrWhiteSpace(source.Dc_No) || !source.Dc_Date.HasValue)
+                throw new ArgumentException("Supplier DC number and DC date are required.");
+        }
+
+        private static void ValidateReceiptQuantities(IReadOnlyCollection<PurchaseReceiptDetailDTO> details)
+        {
+            if (details.Any(detail =>
+                detail.Received_Qty < 0
+                || detail.Accepted_Qty < 0
+                || detail.Rejected_Qty < 0
+                || detail.Shortage_Qty < 0
+                || detail.Rate < 0
+                || detail.Accepted_Qty + detail.Rejected_Qty + detail.Shortage_Qty != detail.Received_Qty))
+            {
+                throw new ArgumentException(
+                    "Received quantity must equal accepted plus rejected plus shortage, and all quantities and rates must be non-negative.");
+            }
+        }
+
     }
 }

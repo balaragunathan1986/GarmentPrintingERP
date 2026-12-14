@@ -15,17 +15,8 @@ namespace Erp.Repository.Implementation.Purchase
             _dbContext = dbContext;
         }
 
-        public async Task<string> GenerateNumber()
-        {
-            var lastNumber = await _dbContext.PurchaseMaster
-                .OrderByDescending(purchase => purchase.Purchase_No)
-                .Select(purchase => purchase.Purchase_No)
-                .FirstOrDefaultAsync();
-
-            return Utility.CommonFunctions.GenerateDocumentNumber(
-                Utility.Costants.Purchase,
-                Utility.CommonFunctions.GetTransactionNumber(lastNumber));
-        }
+        public Task<string> GenerateNumber() => DocumentNumberGenerator.Generate(_dbContext, nameof(Utility.Costants.Purchase),
+            _dbContext.PurchaseMaster.Select(x => x.Purchase_No));
 
         public async Task<List<PurchaseMasterListDTO>> GetPurchases(
             string? searchText,
@@ -303,6 +294,7 @@ namespace Erp.Repository.Implementation.Purchase
                 // ==========================================
 
                 var existingDetails = await _dbContext.PurchaseDetails
+                    .FromSqlRaw("SELECT * FROM dbo.Purchase_Detail WITH (UPDLOCK, HOLDLOCK)")
                     .Where(detail =>
                         detail.Purchase_Id == purchase.Purchase_Id &&
                         detail.DeletedAt == null)
@@ -347,6 +339,7 @@ namespace Erp.Repository.Implementation.Purchase
                 // ==========================================
 
                 await _dbContext.SaveChangesAsync();
+                await PurchaseReceiptBalance.Update(_dbContext, existingDetails.Where(x => _dbContext.Entry(x).State != EntityState.Detached).ToList());
 
                 await transaction.CommitAsync();
 
