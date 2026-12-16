@@ -26,12 +26,17 @@ namespace Erp.Repository.Implementation.Setting
 
         public async Task<GeneralSettingsDTO> Save(GeneralSettingsDTO settings)
         {
+            ValidateExcessSettings(settings);
             var current = await _dbcontext.GeneralSettings.OrderBy(x => x.Id).FirstOrDefaultAsync();
             if (current != null)
             {
                 current.EnableCuttingPercentage = settings.EnableCuttingPercentage;
                 current.ShowQuotationRemarks = settings.ShowQuotationRemarks;
                 current.EnableOutwardGatePassOnFirstPrint = settings.EnableOutwardGatePassOnFirstPrint;
+                if (settings.AmendQuantityBeforeOutward.HasValue)
+                    current.AmendQuantityBeforeOutward = settings.AmendQuantityBeforeOutward;
+                current.PurchaseReceiptExcessPerQty = settings.PurchaseReceiptExcessPerQty;
+                current.PurchaseReceiptExcessQty = settings.PurchaseReceiptExcessQty;
                 await _dbcontext.SaveChangesAsync();
                 return current;
             }
@@ -44,6 +49,7 @@ namespace Erp.Repository.Implementation.Setting
 
         public async Task<GeneralSettingsDTO?> Update(GeneralSettingsDTO settings)
         {
+            ValidateExcessSettings(settings);
             var existing = await _dbcontext.GeneralSettings.FirstOrDefaultAsync(x => x.Id == settings.Id)
                 ?? await _dbcontext.GeneralSettings.OrderBy(x => x.Id).FirstOrDefaultAsync();
             if (existing == null)
@@ -52,6 +58,10 @@ namespace Erp.Repository.Implementation.Setting
             existing.EnableCuttingPercentage = settings.EnableCuttingPercentage;
             existing.ShowQuotationRemarks = settings.ShowQuotationRemarks;
             existing.EnableOutwardGatePassOnFirstPrint = settings.EnableOutwardGatePassOnFirstPrint;
+            if (settings.AmendQuantityBeforeOutward.HasValue)
+                existing.AmendQuantityBeforeOutward = settings.AmendQuantityBeforeOutward;
+            existing.PurchaseReceiptExcessPerQty = settings.PurchaseReceiptExcessPerQty;
+            existing.PurchaseReceiptExcessQty = settings.PurchaseReceiptExcessQty;
             await _dbcontext.SaveChangesAsync();
             return existing;
         }
@@ -65,6 +75,17 @@ namespace Erp.Repository.Implementation.Setting
             _dbcontext.GeneralSettings.Remove(existing);
             await _dbcontext.SaveChangesAsync();
             return true;
+        }
+
+        private static void ValidateExcessSettings(GeneralSettingsDTO settings)
+        {
+            if (settings.PurchaseReceiptExcessPerQty < 0 || settings.PurchaseReceiptExcessPerQty > 999.99m
+                || settings.PurchaseReceiptExcessQty < 0 || settings.PurchaseReceiptExcessQty > 9999999999999999.99m
+                || decimal.Round(settings.PurchaseReceiptExcessPerQty, 2) != settings.PurchaseReceiptExcessPerQty
+                || decimal.Round(settings.PurchaseReceiptExcessQty, 2) != settings.PurchaseReceiptExcessQty)
+                throw new ArgumentException("Purchase receipt excess settings must be non-negative and have at most two decimal places.");
+            if (settings.PurchaseReceiptExcessPerQty > 0 && settings.PurchaseReceiptExcessQty > 0)
+                throw new ArgumentException("Set either purchase receipt excess percentage or quantity, not both.");
         }
     }
 }

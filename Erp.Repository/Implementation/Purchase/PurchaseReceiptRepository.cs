@@ -126,6 +126,7 @@ namespace Erp.Repository.Implementation.Purchase
                     Accepted_Qty = receiptDetail.Accepted_Qty,
                     Rejected_Qty = receiptDetail.Rejected_Qty,
                     Shortage_Qty = receiptDetail.Shortage_Qty,
+                    Excess_Qty = receiptDetail.Excess_Qty,
                     Return_Qty = receiptDetail.Return_Qty,
                     Receivable_Qty = receiptDetail.Receivable_Qty,
                     Debit_Qty = receiptDetail.Debit_Qty,
@@ -152,10 +153,13 @@ namespace Erp.Repository.Implementation.Purchase
                 }).ToListAsync();
 
             var detailIds = details.Select(x => x.Purchase_Detail_Id).Distinct().ToList();
+            var excessSettings = await GetExcessSettings();
             var netReceivedQuantities = await PurchaseReceiptBalance.GetNetReceivedQuantities(_dbContext, detailIds);
             var legacy = await PurchaseReturnRepository.LegacyReturnPurchaseIds(_dbContext, details.Select(x => x.Purchase_Id).Distinct().ToList());
             foreach (var detail in details)
             {
+                detail.Max_Excess_Qty = excessSettings == null
+                    ? null : MaxExcessQuantity(detail.Ordered_Qty, excessSettings);
                 detail.Balance_Reconciled = !legacy.Contains(detail.Purchase_Id);
                 if (detail.Balance_Reconciled)
                 {
@@ -175,6 +179,7 @@ namespace Erp.Repository.Implementation.Purchase
         public async Task<List<PurchaseReceiptDetailDTO>> GetPurchaseDetails(Guid purchaseId)
         {
             await PurchaseReturnRepository.EnsureNoLegacyReturns(_dbContext, new List<Guid> { purchaseId });
+            var excessSettings = await GetExcessSettings();
             var details = await (
                 from purchase in _dbContext.PurchaseMaster.AsNoTracking()
                 join purchaseDetail in _dbContext.PurchaseDetails.AsNoTracking()
@@ -203,8 +208,12 @@ namespace Erp.Repository.Implementation.Purchase
                 _dbContext,
                 details.Select(detail => detail.Purchase_Detail_Id).ToList());
             foreach (var detail in details)
+            {
                 detail.Previously_Received_Qty =
                     netReceivedQuantities.GetValueOrDefault(detail.Purchase_Detail_Id);
+                detail.Max_Excess_Qty = excessSettings == null
+                    ? null : MaxExcessQuantity(detail.Ordered_Qty, excessSettings);
+            }
             return details;
         }
 
@@ -230,6 +239,7 @@ namespace Erp.Repository.Implementation.Purchase
             {
                 throw new ArgumentException("Receipt_No cannot exceed 15 characters when adding stock.");
             }
+            ValidateExcessStockNumber(source.Receipt_No, sourceDetails);
 
             var purchaseDetailIds = sourceDetails
                 .Select(detail => detail.Purchase_Detail_Id)
@@ -251,6 +261,8 @@ namespace Erp.Repository.Implementation.Purchase
                 {
                     throw new ArgumentException("One or more purchase details were not found.");
                 }
+
+                await ValidateExcessLimits(sourceDetails, purchaseDetails.ToDictionary(row => row.Purchase_Detail_Id));
 
                 var purchaseIds = purchaseDetails.Select(detail => detail.Purchase_Id).Distinct().ToList();
                 await PurchaseReturnRepository.EnsureNoLegacyReturns(_dbContext, purchaseIds);
@@ -332,6 +344,7 @@ namespace Erp.Repository.Implementation.Purchase
                         Accepted_Qty = sourceDetail.Accepted_Qty,
                         Rejected_Qty = sourceDetail.Rejected_Qty,
                         Shortage_Qty = sourceDetail.Shortage_Qty,
+                        Excess_Qty = sourceDetail.Excess_Qty ?? 0,
                         Rate = sourceDetail.Rate,
                         Remarks = sourceDetail.Remarks,
                         CreatedBy = source.CreatedBy,
@@ -381,6 +394,31 @@ namespace Erp.Repository.Implementation.Purchase
                             Qty = rejectedQty,
                             Rate = sourceDetail.Rate,
                             BalQty = rejectedQty,
+                            StockDate = receipt.Receipt_Date,
+                            Company_Id = receipt.Company_Id,
+                            Uom_Id = purchaseDetail.UOM_Id ?? item.Uom_Id,
+                            SupplierId = receipt.Supplier_Id,
+                            Remarks = sourceDetail.Remarks ?? receipt.Remarks,
+                            MarkupRate = 0,
+                            ItemCode = item.Item_Code,
+                            IsActive = true,
+                            IsDeleted = false,
+                            CreatedBy = source.CreatedBy,
+                            CreatedAt = now
+                        });
+                    }
+                    if (sourceDetail.Excess_Qty > 0)
+                    {
+                        stockDetails.Add(new StockDetailDTO
+                        {
+                            Stock_Id = Guid.NewGuid(),
+                            StockNo = ExcessStockNumber(receipt.Receipt_No),
+                            ItemId = purchaseDetail.Item_Id,
+                            ColorId = purchaseDetail.Color_Id,
+                            SizeId = purchaseDetail.Size_Id,
+                            Qty = sourceDetail.Excess_Qty.Value,
+                            Rate = sourceDetail.Rate,
+                            BalQty = sourceDetail.Excess_Qty.Value,
                             StockDate = receipt.Receipt_Date,
                             Company_Id = receipt.Company_Id,
                             Uom_Id = purchaseDetail.UOM_Id ?? item.Uom_Id,
@@ -452,6 +490,7 @@ namespace Erp.Repository.Implementation.Purchase
                 }
 
                 var rejectedStockNo = "RG" + acceptedStockNo.Substring(2);
+                var excessStockNo = ExcessStockNumber(acceptedStockNo);
 
                 // 4. Get Receipt Details
                 var details = await _dbContext.PurchaseReceiptDetails
@@ -485,7 +524,8 @@ namespace Erp.Repository.Implementation.Purchase
                         "SELECT * FROM dbo.StockDetail WITH (UPDLOCK, HOLDLOCK)")
                     .Where(row =>
                         (row.StockNo == acceptedStockNo ||
-                         row.StockNo == rejectedStockNo) &&
+                         row.StockNo == rejectedStockNo ||
+                         row.StockNo == excessStockNo) &&
                         row.Company_Id == receipt.Company_Id &&
                         row.SupplierId == receipt.Supplier_Id)
                     .ToListAsync();
@@ -602,12 +642,15 @@ namespace Erp.Repository.Implementation.Purchase
                     .ToDictionaryAsync(row => row.Purchase_Detail_Id);
                 if (purchaseDetails.Count != purchaseDetailIds.Count)
                     throw new ArgumentException("One or more linked purchase details were not found.");
+                await ValidateExcessLimits(sourceDetails, purchaseDetails);
                 if (receipt.Receipt_No.Length < 3)
                     throw new ArgumentException("Invalid receipt number.");
 
+                ValidateExcessStockNumber(receipt.Receipt_No, sourceDetails);
                 var rejectedStockNo = "RG" + receipt.Receipt_No.Substring(2);
+                var excessStockNo = ExcessStockNumber(receipt.Receipt_No);
                 var stockRows = await _dbContext.StockDetails.FromSqlRaw("SELECT * FROM dbo.StockDetail WITH (UPDLOCK, HOLDLOCK)")
-                    .Where(row => (row.StockNo == receipt.Receipt_No || row.StockNo == rejectedStockNo)
+                    .Where(row => (row.StockNo == receipt.Receipt_No || row.StockNo == rejectedStockNo || row.StockNo == excessStockNo)
                         && row.Company_Id == receipt.Company_Id
                         && row.SupplierId == receipt.Supplier_Id)
                     .ToListAsync();
@@ -660,6 +703,7 @@ namespace Erp.Repository.Implementation.Purchase
                     existing.Accepted_Qty = sourceDetail.Accepted_Qty;
                     existing.Rejected_Qty = sourceDetail.Rejected_Qty;
                     existing.Shortage_Qty = sourceDetail.Shortage_Qty;
+                    existing.Excess_Qty = sourceDetail.Excess_Qty ?? 0;
                     existing.Rate = sourceDetail.Rate;
                     existing.Remarks = sourceDetail.Remarks;
                     existing.UpdatedBy = receipt.UpdatedBy;
@@ -696,6 +740,18 @@ namespace Erp.Repository.Implementation.Purchase
                                 Rate = sourceDetail.Rate,
                                 Uom_Id = uomId,
                                 Qty = sourceDetail.Rejected_Qty,
+                                ItemCode = item.Item_Code,
+                                Remarks = remarks,
+                            },
+                            new
+                            {
+                                StockNo = excessStockNo,
+                                ItemId = (Guid?)purchaseDetail.Item_Id,
+                                purchaseDetail.Color_Id,
+                                purchaseDetail.Size_Id,
+                                Rate = sourceDetail.Rate,
+                                Uom_Id = uomId,
+                                Qty = sourceDetail.Excess_Qty ?? 0,
                                 ItemCode = item.Item_Code,
                                 Remarks = remarks,
                             },
@@ -751,14 +807,14 @@ namespace Erp.Repository.Implementation.Purchase
                     if (targetQty == 0)
                     {
                         if (stockUsed)
-                            throw new ArgumentException("Stock from this receipt has already been used; its accepted or rejected stock cannot be removed.");
+                            throw new ArgumentException("Stock from this receipt has already been used; its accepted, rejected or excess stock cannot be removed.");
                         if (matchingRows.Count > 0)
                             _dbContext.StockDetails.RemoveRange(matchingRows);
                         continue;
                     }
 
                     if (currentQty != targetQty && stockUsed)
-                        throw new ArgumentException("Stock from this receipt has already been used; its accepted or rejected quantity cannot be changed.");
+                        throw new ArgumentException("Stock from this receipt has already been used; its accepted, rejected or excess quantity cannot be changed.");
 
                     if (currentQty == targetQty)
                     {
@@ -851,12 +907,62 @@ namespace Erp.Repository.Implementation.Purchase
                 || detail.Accepted_Qty < 0
                 || detail.Rejected_Qty < 0
                 || detail.Shortage_Qty < 0
+                || (detail.Excess_Qty ?? 0) < 0
+                || decimal.Round(detail.Excess_Qty ?? 0, 2) != (detail.Excess_Qty ?? 0)
                 || detail.Rate < 0
                 || detail.Accepted_Qty + detail.Rejected_Qty + detail.Shortage_Qty != detail.Received_Qty))
             {
                 throw new ArgumentException(
-                    "Received quantity must equal accepted plus rejected plus shortage, and all quantities and rates must be non-negative.");
+                    "Received quantity must equal accepted plus rejected plus shortage. Quantities and rates must be non-negative; excess allows at most two decimal places.");
             }
+        }
+
+        private async Task ValidateExcessLimits(
+            IEnumerable<PurchaseReceiptDetailDTO> details,
+            IReadOnlyDictionary<Guid, PurchaseDetailDTO> purchaseDetails)
+        {
+            var settings = await GetExcessSettings();
+            foreach (var detail in details)
+            {
+                var excess = detail.Excess_Qty ?? 0;
+                if (settings == null)
+                {
+                    if (excess > 0)
+                        throw new ArgumentException("Configure purchase receipt excess in general settings before entering excess quantities.");
+                    continue;
+                }
+
+                var maximum = MaxExcessQuantity(purchaseDetails[detail.Purchase_Detail_Id].Quantity, settings);
+                if (excess > maximum)
+                    throw new ArgumentException($"Excess quantity for purchase item {detail.Purchase_Detail_Id} cannot exceed {maximum:0.##} per receipt.");
+            }
+        }
+
+        private async Task<GeneralSettingsDTO?> GetExcessSettings()
+        {
+            var settings = await _dbContext.GeneralSettings.AsNoTracking().OrderBy(row => row.Id).FirstOrDefaultAsync();
+            if (settings == null) return null;
+            if (settings.PurchaseReceiptExcessPerQty < 0 || settings.PurchaseReceiptExcessQty < 0
+                || (settings.PurchaseReceiptExcessPerQty > 0 && settings.PurchaseReceiptExcessQty > 0))
+                throw new ArgumentException("Set either a valid purchase receipt excess percentage or quantity in general settings.");
+            return settings;
+        }
+
+        private static decimal MaxExcessQuantity(decimal orderedQty, GeneralSettingsDTO settings)
+        {
+            var maximum = settings.PurchaseReceiptExcessPerQty > 0
+                ? orderedQty * settings.PurchaseReceiptExcessPerQty / 100m
+                : settings.PurchaseReceiptExcessQty;
+            return decimal.Floor(maximum * 100m) / 100m;
+        }
+
+        private static string ExcessStockNumber(string receiptNo) => "GRE" + receiptNo.Substring(2);
+
+        private static void ValidateExcessStockNumber(string receiptNo, IEnumerable<PurchaseReceiptDetailDTO> details)
+        {
+            if (details.Any(detail => detail.Excess_Qty > 0)
+                && (!receiptNo.StartsWith("GR-", StringComparison.OrdinalIgnoreCase) || receiptNo.Length + 1 > 15))
+                throw new ArgumentException("Excess stock requires a GR- receipt number that fits within the 15-character GRE stock number limit.");
         }
 
     }

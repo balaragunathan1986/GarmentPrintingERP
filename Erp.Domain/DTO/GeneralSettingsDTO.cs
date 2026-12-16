@@ -12,5 +12,10 @@ namespace Erp.Domain.DTO
         public bool EnableCuttingPercentage { get; set; }
         public bool? ShowQuotationRemarks { get; set; }
         public bool EnableOutwardGatePassOnFirstPrint { get; set; }
+        public bool? AmendQuantityBeforeOutward { get; set; }
+        [Column(TypeName = "decimal(5,2)")]
+        public decimal PurchaseReceiptExcessPerQty { get; set; }
+        [Column(TypeName = "decimal(18,2)")]
+        public decimal PurchaseReceiptExcessQty { get; set; }
     }
 }

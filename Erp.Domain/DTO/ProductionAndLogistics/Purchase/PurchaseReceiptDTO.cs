@@ -51,6 +51,8 @@ namespace Erp.Domain.DTO.ProductionAndLogistics.Purchase
         public decimal Rejected_Qty { get; set; }
         [Column(TypeName = "numeric(15,3)")]
         public decimal Shortage_Qty { get; set; }
+        [Column(TypeName = "numeric(15,2)")]
+        public decimal? Excess_Qty { get; set; }
         [Column(TypeName = "numeric(15,3)")]
         public decimal? Return_Qty { get; set; }
         [Column(TypeName = "numeric(15,2)")]
@@ -84,6 +86,8 @@ namespace Erp.Domain.DTO.ProductionAndLogistics.Purchase
         public decimal Ordered_Qty { get; set; }
         [NotMapped]
         public decimal Previously_Received_Qty { get; set; }
+        [NotMapped]
+        public decimal? Max_Excess_Qty { get; set; }
         [NotMapped]
         public bool Balance_Reconciled { get; set; } = true;
     }

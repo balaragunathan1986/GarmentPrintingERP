@@ -2,6 +2,9 @@ CREATE TABLE [dbo].[GeneralSettings](
 	[EnableCuttingPercentage] [bit] NULL,
 	[Id] [int] IDENTITY(1,1) NOT NULL,
 	[ShowQuotationRemarks] [bit] NULL,
+	[AmendQuantityBeforeOutward] [bit] NULL,
+	[PurchaseReceiptExcessPerQty] DECIMAL(5,2) NOT NULL DEFAULT (0),
+	[PurchaseReceiptExcessQty] DECIMAL(18,2) NOT NULL DEFAULT (0),
 PRIMARY KEY CLUSTERED
 (
 	[Id] ASC

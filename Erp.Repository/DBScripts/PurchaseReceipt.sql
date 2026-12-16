@@ -143,6 +143,12 @@ BEGIN
             CONSTRAINT [DF_PurchaseReceipt_Detail_Rejected_Qty] DEFAULT (0),
         [Shortage_Qty] NUMERIC(15,3) NOT NULL
             CONSTRAINT [DF_PurchaseReceipt_Detail_Shortage_Qty] DEFAULT (0),
+        [Excess_Qty] NUMERIC(15,2) NULL,
+        [Return_Qty] NUMERIC(15,3) NULL,
+        [Receivable_Qty] NUMERIC(15,2) NULL,
+        [Debit_Qty] NUMERIC(15,2) NULL,
+        [Invoiced_Qty] DECIMAL(18,3) NULL,
+        [Bal_Qty] NUMERIC(15,2) NULL,
         [Rate] NUMERIC(15,5) NOT NULL
             CONSTRAINT [DF_PurchaseReceipt_Detail_Rate] DEFAULT (0),
         [Remarks] NVARCHAR(500) NULL,
@@ -169,9 +175,15 @@ BEGIN
                 AND [Accepted_Qty] >= 0
                 AND [Rejected_Qty] >= 0
                 AND [Shortage_Qty] >= 0
-                AND [Accepted_Qty] + [Rejected_Qty] <= [Received_Qty]
+                AND [Accepted_Qty] + [Rejected_Qty] + [Shortage_Qty] = [Received_Qty]
             ),
         CONSTRAINT [CK_PurchaseReceipt_Detail_Rate] CHECK ([Rate] >= 0)
     );
+END;
+GO
+
+IF COL_LENGTH('dbo.PurchaseReceipt_Detail', 'Excess_Qty') IS NULL
+BEGIN
+    ALTER TABLE [dbo].[PurchaseReceipt_Detail] ADD [Excess_Qty] NUMERIC(15,2) NULL;
 END;
 GO
