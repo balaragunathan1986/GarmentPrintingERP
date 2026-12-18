@@ -65,6 +65,8 @@ namespace Erp.Domain.DTO.ProductionAndLogistics.Purchase
         public decimal? Bal_Qty { get; set; }
         [Column(TypeName = "numeric(15,5)")]
         public decimal Rate { get; set; }
+        [NotMapped]
+        public decimal? AppRate { get; set; }
         [StringLength(500)]
         public string? Remarks { get; set; }
 

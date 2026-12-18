@@ -1,6 +1,19 @@
 # cshell-api
 Coconut Shell charcoal manufacture and sales.
 
+## Purchase approved rates
+
+Before deploying, run `Erp.Repository\DBScripts\PurchaseApprovedRate.sql` against the
+SQL Server database. Purchase approval saves the entered rate in nullable
+`Purchase_Detail.AppRate` (`NUMERIC(15,2)`) without replacing the original `Rate`.
+New purchase receipts and their stock entries use only `AppRate`. Purchases must
+be approved and every received line must have an approved rate; missing approved
+rates are rejected, not backfilled from `Rate`. Existing receipts retain their
+saved rates. Existing approved purchases with null `AppRate` require rate review
+and reapproval before creating further receipts.
+Reverting approval resets all submitted purchase detail approved rates to zero;
+the original purchase rates are retained.
+
 ## Quotation invoices
 
 Before deploying the invoice/quotation conversion changes, run

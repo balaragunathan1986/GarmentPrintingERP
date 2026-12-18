@@ -195,6 +195,15 @@ namespace Erp.API.Controllers.v1.Purchase
             }
 
             if (purchase.Purchase_Details?.Any(detail =>
+                    (master.IsApproved && !detail.AppRate.HasValue)
+                    || (detail.AppRate.HasValue && (detail.AppRate.Value < 0
+                        || detail.AppRate.Value > 9999999999999.99m
+                        || decimal.Round(detail.AppRate.Value, 2) != detail.AppRate.Value))) == true)
+            {
+                return "Approved rates are required for approved purchases and must be non-negative with at most two decimal places (maximum 9999999999999.99).";
+            }
+
+            if (purchase.Purchase_Details?.Any(detail =>
                     detail.Item_Id == Guid.Empty
                     || detail.Quantity < 0
                     || detail.Received_Qty < 0

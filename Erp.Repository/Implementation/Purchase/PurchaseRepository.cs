@@ -136,6 +136,7 @@ namespace Erp.Repository.Implementation.Purchase
                     Quantity = detail.Quantity,
                     Received_Qty = detail.Received_Qty,
                     Rate = detail.Rate,
+                    AppRate = detail.AppRate,
                     Discount_Amount = detail.Discount_Amount,
                     Tax_Percent = detail.Tax_Percent,
                     Tax_Amount = detail.Tax_Amount,
@@ -282,6 +283,7 @@ namespace Erp.Repository.Implementation.Purchase
                 purchase.Remarks = source.Remarks;
                 purchase.PurchaseOrderTermsConditions = source.PurchaseOrderTermsConditions;
 
+                var revertingApproval = purchase.IsApproved && !source.IsApproved;
                 purchase.IsApproved = source.IsApproved;
                 purchase.ApprovedBy = source.ApprovedBy;
                 purchase.ApprovedAt = source.ApprovedAt;
@@ -324,7 +326,8 @@ namespace Erp.Repository.Implementation.Purchase
                     existingDetails,
                     model.Purchase_Details ?? Enumerable.Empty<PurchaseDetailDTO>(),
                     auditUser,
-                    now);
+                    now,
+                    revertingApproval);
 
                 // ==========================================
                 // UPDATE / INSERT / DELETE PURCHASE CHARGES
@@ -418,7 +421,8 @@ namespace Erp.Repository.Implementation.Purchase
             IReadOnlyCollection<PurchaseDetailDTO> existingDetails,
             IEnumerable<PurchaseDetailDTO> details,
             string? updatedBy,
-            DateTime now)
+            DateTime now,
+            bool revertingApproval)
         {
             var existingById = existingDetails.ToDictionary(
                 detail => detail.Purchase_Detail_Id);
@@ -493,6 +497,7 @@ namespace Erp.Repository.Implementation.Purchase
                 detail.Color_Id = source.Color_Id;
                 detail.Quantity = source.Quantity;
                 detail.Rate = source.Rate;
+                detail.AppRate = revertingApproval ? 0m : source.AppRate;
                 detail.Discount_Amount = source.Discount_Amount;
                 detail.Tax_Percent = source.Tax_Percent;
                 detail.Tax_Amount = source.Tax_Amount;

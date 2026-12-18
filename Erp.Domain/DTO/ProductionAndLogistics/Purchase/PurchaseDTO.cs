@@ -64,6 +64,8 @@ namespace Erp.Domain.DTO.ProductionAndLogistics.Purchase
         [Column(TypeName = "numeric(15,5)")]
         public decimal Rate { get; set; }
         [Column(TypeName = "numeric(15,2)")]
+        public decimal? AppRate { get; set; }
+        [Column(TypeName = "numeric(15,2)")]
         public decimal Discount_Amount { get; set; }
         [Column(TypeName = "numeric(5,2)")]
         public decimal Tax_Percent { get; set; }

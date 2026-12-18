@@ -178,6 +178,12 @@ namespace Erp.Repository.Implementation.Purchase
 
         public async Task<List<PurchaseReceiptDetailDTO>> GetPurchaseDetails(Guid purchaseId)
         {
+            if (!await _dbContext.PurchaseMaster.AnyAsync(purchase =>
+                purchase.Purchase_Id == purchaseId && purchase.DeletedAt == null
+                && purchase.IsApproved && !purchase.IsCancelled))
+            {
+                throw new ArgumentException("Purchase must be approved before it can be received.");
+            }
             await PurchaseReturnRepository.EnsureNoLegacyReturns(_dbContext, new List<Guid> { purchaseId });
             var excessSettings = await GetExcessSettings();
             var details = await (
@@ -202,13 +208,18 @@ namespace Erp.Repository.Implementation.Purchase
                     Size_Id = purchaseDetail.Size_Id,
                     Ordered_Qty = purchaseDetail.Quantity,
                     Previously_Received_Qty = 0,
-                    Rate = purchaseDetail.Rate
+                    AppRate = purchaseDetail.AppRate
                 }).ToListAsync();
+            if (details.Any(detail => !detail.AppRate.HasValue || detail.AppRate.Value < 0))
+            {
+                throw new ArgumentException("Every purchase line must have an approved rate before it can be received. Update the purchase approval.");
+            }
             var netReceivedQuantities = await PurchaseReceiptBalance.GetNetReceivedQuantities(
                 _dbContext,
                 details.Select(detail => detail.Purchase_Detail_Id).ToList());
             foreach (var detail in details)
             {
+                detail.Rate = detail.AppRate!.Value;
                 detail.Previously_Received_Qty =
                     netReceivedQuantities.GetValueOrDefault(detail.Purchase_Detail_Id);
                 detail.Max_Excess_Qty = excessSettings == null
@@ -274,6 +285,14 @@ namespace Erp.Repository.Implementation.Purchase
                 {
                     throw new ArgumentException("One or more linked purchases were not found.");
                 }
+                if (purchases.Values.Any(purchase => !purchase.IsApproved || purchase.IsCancelled))
+                {
+                    throw new ArgumentException("Purchase must be approved before it can be received.");
+                }
+                if (purchaseDetails.Any(detail => !detail.AppRate.HasValue || detail.AppRate.Value < 0))
+                {
+                    throw new ArgumentException("Every purchase line must have an approved rate before it can be received. Update the purchase approval.");
+                }
 
                 if (purchases.Values.Any(purchase =>
                         purchase.Company_Id != source.Company_Id
@@ -325,6 +344,7 @@ namespace Erp.Repository.Implementation.Purchase
                 {
                     var purchaseDetail = purchaseDetails.Single(detail =>
                         detail.Purchase_Detail_Id == sourceDetail.Purchase_Detail_Id);
+                    sourceDetail.Rate = purchaseDetail.AppRate!.Value;
                     var item = itemsById[purchaseDetail.Item_Id];
                     var receivedQty = sourceDetail.Received_Qty;
                     var acceptedQty = sourceDetail.Accepted_Qty;
