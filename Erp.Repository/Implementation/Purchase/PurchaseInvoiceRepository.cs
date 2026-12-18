@@ -133,7 +133,8 @@ namespace Erp.Repository.Implementation.Purchase
             invoice.NetAmount = invoice.SubTotal + invoice.AddLessTotal;
             invoice.supp_inv_no = source.supp_inv_no;
             invoice.supp_inv_date = source.supp_inv_date;
-            invoice.ref_no = source.ref_no; 
+            invoice.ref_no = source.ref_no;
+            invoice.PurchaseOrderTermsConditions = source.PurchaseOrderTermsConditions;
             if (invoice.NetAmount < 0) throw new ArgumentException("Deductions cannot exceed the invoice subtotal.");
             if (!edit)
             {

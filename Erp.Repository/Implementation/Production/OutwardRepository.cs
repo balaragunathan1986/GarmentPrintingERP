@@ -3,6 +3,7 @@ using Erp.Domain.Model.Production;
 using Erp.Repository.Data;
 using Erp.Repository.Interfaces.Production;
 using Microsoft.EntityFrameworkCore;
+using System.Data;
 
 namespace Erp.Repository.Implementation.Production
 {
@@ -15,17 +16,8 @@ namespace Erp.Repository.Implementation.Production
             _dbContext = dbContext;
         }
 
-        public async Task<string> GenerateNumber()
-        {
-            var lastNumber = await _dbContext.Outward
-                .OrderByDescending(outward => outward.OutwardNo)
-                .Select(outward => outward.OutwardNo)
-                .FirstOrDefaultAsync();
-
-            return Utility.CommonFunctions.GenerateDocumentNumber(
-                Utility.Costants.Outward,
-                Utility.CommonFunctions.GetTransactionNumber(lastNumber));
-        }
+        public Task<string> GenerateNumber() => DocumentNumberGenerator.Generate(_dbContext, nameof(Utility.Costants.Outward),
+            _dbContext.Outward.Select(x => x.OutwardNo));
 
         public async Task<List<OutwardDTO>> GetOutwards()
         {
@@ -125,6 +117,22 @@ namespace Erp.Repository.Implementation.Production
             return outward;
         }
 
+        public async Task<bool?> RecordPrintAttempt(Guid outwardId)
+        {
+            var firstPrintOnly = await _dbContext.GeneralSettings.AsNoTracking()
+                .OrderBy(settings => settings.Id)
+                .Select(settings => settings.EnableOutwardGatePassOnFirstPrint)
+                .FirstOrDefaultAsync();
+            var outwards = _dbContext.Outward.Where(outward => outward.Outward_Id == outwardId && outward.DeletedAt == null);
+            var marked = await outwards.Where(outward => !outward.HasBeenPrinted)
+                .ExecuteUpdateAsync(setters => setters.SetProperty(outward => outward.HasBeenPrinted, true));
+
+            if (marked == 0 && !await outwards.AnyAsync())
+                return null;
+
+            return !firstPrintOnly || marked > 0;
+        }
+
         public Task<List<InwardMasterDTO>> GetAvailableInwards(Guid? excludeOutwardId = null)
         {
             return GetInwardsWithAvailableBalance(excludeOutwardId);
@@ -210,7 +218,7 @@ namespace Erp.Repository.Implementation.Production
 
         public async Task<OutwardDTO> Save(OutwardModel model)
         {
-            await using var transaction = await _dbContext.Database.BeginTransactionAsync();
+            await using var transaction = await _dbContext.Database.BeginTransactionAsync(IsolationLevel.Serializable);
             try
             {
                 var now = DateTime.UtcNow;
@@ -257,7 +265,7 @@ namespace Erp.Repository.Implementation.Production
 
         public async Task<OutwardDTO> Update(OutwardModel model)
         {
-            await using var transaction = await _dbContext.Database.BeginTransactionAsync();
+            await using var transaction = await _dbContext.Database.BeginTransactionAsync(IsolationLevel.Serializable);
             try
             {
                 var outward = await _dbContext.Outward.FirstOrDefaultAsync(item =>
@@ -400,6 +408,20 @@ namespace Erp.Repository.Implementation.Production
             var inwardIds = details.Select(detail => detail.Inward_ID).Distinct().ToList();
             if (inwardId == Guid.Empty || !inwardIds.Contains(inwardId))
                 throw new ArgumentException("The selected inward must be present in the outward details.");
+            var pendingInwards = await _dbContext.InwardMaster.AsNoTracking()
+                .Where(inward => inwardIds.Contains(inward.Inward_Id) && inward.AmendmentReviewRequired)
+                .Select(inward => inward.Inward_Number).ToListAsync();
+            if (pendingInwards.Count > 0)
+                throw new ArgumentException($"Review amended inward entries before creating an outward: {string.Join(", ", pendingInwards)}.");
+            var pendingOrders = await (
+                from inward in _dbContext.InwardMaster.AsNoTracking()
+                join order in _dbContext.JobOrderMaster.AsNoTracking()
+                    on inward.JobOrder_Number!.Trim().ToLower() equals order.JobOrder_Number.Trim().ToLower()
+                where inwardIds.Contains(inward.Inward_Id) && inward.DeletedAt == null
+                    && order.DeletedAt == null && order.AmendmentReviewRequired
+                select order.JobOrder_Number).Distinct().ToListAsync();
+            if (pendingOrders.Count > 0)
+                throw new ArgumentException($"Review amended Job Orders before creating an outward: {string.Join(", ", pendingOrders)}.");
             if (inwardIds.Count > 1)
             {
                 var inwards = await _dbContext.InwardMaster.AsNoTracking()

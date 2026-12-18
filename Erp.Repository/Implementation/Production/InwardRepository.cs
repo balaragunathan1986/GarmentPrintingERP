@@ -3,6 +3,7 @@ using Erp.Domain.Model.Production;
 using Erp.Repository.Data;
 using Erp.Repository.Interfaces.Production;
 using Microsoft.EntityFrameworkCore;
+using System.Data;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -18,15 +19,8 @@ namespace Erp.Repository.Implementation.Production
         {
             _dbContext = dbContext;
         }
-        public async Task<string> GenerateNumber()
-        {
-            var lastNumber = await _dbContext.InwardMaster
-                .OrderByDescending(x => x.Inward_Number)
-                .Select(x => x.Inward_Number)
-                .FirstOrDefaultAsync();
-
-            return Utility.CommonFunctions.GenerateDocumentNumber(Utility.Costants.Inward, Utility.CommonFunctions.GetTransactionNumber(lastNumber));
-        }
+        public Task<string> GenerateNumber() => DocumentNumberGenerator.Generate(_dbContext, nameof(Utility.Costants.Inward),
+            _dbContext.InwardMaster.Select(x => x.Inward_Number));
         public async Task<Guid> CreateOrUpdate(InwardViewModel inward)
         {
             if (inward.Inward_master == null)
@@ -35,11 +29,18 @@ namespace Erp.Repository.Implementation.Production
             var master = inward.Inward_master;
             var incomingItems = inward.Inward_Items?.ToList() ?? new List<InwardItemDTO>();
             var incomingStocks = inward.Inward_Stocks?.Where(stock => stock.Quantity > 0).ToList() ?? new List<InwardStockDTO>();
+            await using var transaction = await _dbContext.Database.BeginTransactionAsync(IsolationLevel.Serializable);
             var existingInward = await _dbContext.InwardMaster.FindAsync(master.Id);
-
-            await using var transaction = await _dbContext.Database.BeginTransactionAsync();
+            var orderNumbers = new[] { master.JobOrder_Number, existingInward?.JobOrder_Number }
+                .Where(number => !string.IsNullOrWhiteSpace(number))
+                .Select(number => number!.Trim().ToLower()).Distinct().ToList();
+            if (await _dbContext.JobOrderMaster.AnyAsync(order => order.DeletedAt == null
+                && order.AmendmentReviewRequired && orderNumbers.Contains(order.JobOrder_Number.Trim().ToLower())))
+                throw new InvalidOperationException("Review the amended Job Order before creating or updating an inward.");
             if (existingInward == null)
             {
+                master.AmendmentReviewRequired = false;
+                master.AmendmentVersion = 0;
                 if (master.Inward_Id == Guid.Empty)
                 {
                     master.Inward_Id = Guid.NewGuid();
@@ -49,7 +50,38 @@ namespace Erp.Repository.Implementation.Production
             }
             else
             {
+                if (master.Inward_Id != existingInward.Inward_Id)
+                    throw new ArgumentException("Inward identity does not match the saved record.");
+                if (incomingItems.Any(item => item.Inward_Item_Id == Guid.Empty)
+                    || incomingItems.Select(item => item.Inward_Item_Id).Distinct().Count() != incomingItems.Count)
+                    throw new ArgumentException("Each inward item must have a unique identity.");
                 await EnsureNotUsedByOutward(existingInward.Inward_Id);
+                if (master.AmendmentVersion != existingInward.AmendmentVersion)
+                    throw new InvalidOperationException("The inward has been amended since it was opened. Reload it before saving.");
+                var previousItems = await _dbContext.InwardItems
+                    .Where(item => item.Inward_Id == existingInward.Inward_Id)
+                    .ToListAsync();
+                var quantitiesChanged = previousItems.Count != incomingItems.Count
+                    || !string.Equals(existingInward.JobOrder_Number?.Trim(), master.JobOrder_Number?.Trim(), StringComparison.OrdinalIgnoreCase)
+                    || incomingItems.Any(item => !previousItems.Any(previous =>
+                        previous.Inward_Item_Id == item.Inward_Item_Id && previous.Item_Id == item.Item_Id
+                        && previous.Color_Id == item.Color_Id && previous.Size_Id == item.Size_Id
+                        && previous.Quantity == item.Quantity));
+                var amendEnabled = await _dbContext.GeneralSettings.AsNoTracking().OrderBy(settings => settings.Id)
+                    .Select(settings => settings.AmendQuantityBeforeOutward).FirstOrDefaultAsync();
+                if ((amendEnabled == true || existingInward.AmendmentReviewRequired)
+                    && (incomingItems.Count == 0 || incomingItems.Any(item => item.Quantity <= 0)))
+                    throw new ArgumentException("Amended inward items must have positive quantities.");
+                if (quantitiesChanged && (amendEnabled == true || existingInward.AmendmentReviewRequired))
+                {
+                    existingInward.AmendmentReviewRequired = true;
+                    existingInward.AmendmentVersion = checked(existingInward.AmendmentVersion + 1);
+                }
+                else if (existingInward.AmendmentReviewRequired)
+                {
+                    await ValidateAmendmentReview(existingInward);
+                    existingInward.AmendmentReviewRequired = false;
+                }
                 var existingStocks = await _dbContext.InwardStocks
                     .Where(stock => stock.Inward_Id == existingInward.Inward_Id)
                     .ToListAsync();
@@ -65,10 +97,7 @@ namespace Erp.Repository.Implementation.Production
                 existingInward.Remarks = master.Remarks;
                 master.Inward_Id = existingInward.Inward_Id;
 
-                var existingItems = await _dbContext.InwardItems
-                    .Where(item => item.Inward_Id == existingInward.Inward_Id)
-                    .ToListAsync();
-                _dbContext.InwardItems.RemoveRange(existingItems);
+                _dbContext.InwardItems.RemoveRange(previousItems);
             }
 
             foreach (var item in incomingItems)
@@ -92,7 +121,7 @@ namespace Erp.Repository.Implementation.Production
 
         public async Task<bool> DeleteInward(Guid Inward_Id)
         {
-            var existingInward = await _dbContext.InwardMaster.FirstOrDefaultAsync(x=>x.Inward_Id == Inward_Id);
+            var existingInward = await _dbContext.InwardMaster.FirstOrDefaultAsync(x => x.Inward_Id == Inward_Id);
             if (existingInward == null)
                 return true;
 
@@ -124,6 +153,34 @@ namespace Erp.Repository.Implementation.Production
                     || _dbContext.OutwardDetails.Any(detail => detail.Outward_Id == outward.Outward_Id
                         && detail.Inward_ID == inwardId && detail.DeletedAt == null)));
             if (isUsed) throw new InvalidOperationException("Inward is already used by an outward entry.");
+        }
+
+        private async Task ValidateAmendmentReview(InwardMasterDTO inward)
+        {
+            var number = (inward.JobOrder_Number ?? "").Trim().ToLower();
+            if (string.IsNullOrEmpty(number))
+                throw new InvalidOperationException("The amended inward has no Job Order to review.");
+            var orders = await _dbContext.JobOrderMaster.AsNoTracking()
+                .Where(order => order.DeletedAt == null && order.JobOrder_Number.Trim().ToLower() == number)
+                .Select(order => order.JobOrder_Id).ToListAsync();
+            if (orders.Count != 1)
+                throw new InvalidOperationException("The amended inward's Job Order could not be uniquely verified.");
+            var orderDetails = await _dbContext.JobOrderDetails.AsNoTracking()
+                .Where(detail => detail.JobOrder_Id == orders[0] && detail.DeletedAt == null).ToListAsync();
+            var inwardIds = await _dbContext.InwardMaster.AsNoTracking()
+                .Where(row => row.DeletedAt == null && row.JobOrder_Number != null
+                    && row.JobOrder_Number.Trim().ToLower() == number)
+                .Select(row => row.Inward_Id).ToListAsync();
+            var items = await _dbContext.InwardItems.AsNoTracking()
+                .Where(item => inwardIds.Contains(item.Inward_Id)).ToListAsync();
+            foreach (var group in items.GroupBy(item => new { item.Item_Id, item.Color_Id, item.Size_Id }))
+            {
+                var matching = orderDetails.Where(detail => detail.ItemID == group.Key.Item_Id
+                    && detail.ColorID == group.Key.Color_Id && detail.SizeID == group.Key.Size_Id).ToList();
+                if (group.Any(item => item.Quantity <= 0) || matching.Count != 1
+                    || matching[0].Qty is not decimal ordered || group.Sum(item => item.Quantity) > ordered)
+                    throw new InvalidOperationException("Inward quantities must not exceed the Job Order quantities before amendment review.");
+            }
         }
 
         public async Task<InwardViewModel> GetInward(Guid Inward_Id)
@@ -196,6 +253,7 @@ namespace Erp.Repository.Implementation.Production
                 }).ToListAsync();
         }
 
+
         private async Task ApplyStockUtilization(
             Guid inwardId,
             IReadOnlyCollection<InwardItemDTO> inwardItems,
@@ -204,34 +262,67 @@ namespace Erp.Repository.Implementation.Production
             if (allocations.Count == 0)
                 return;
 
-            var inwardItemIds = inwardItems.Select(item => item.Inward_Item_Id).ToHashSet();
-            if (allocations.Any(allocation => !inwardItemIds.Contains(allocation.Inward_Item_Id)))
-                throw new InvalidOperationException("Each stock utilization entry must reference an inward item.");
+            var inwardItemIds = inwardItems
+                .Select(item => item.Inward_Item_Id)
+                .ToHashSet();
 
-            var allocationsByStock = allocations.GroupBy(allocation => allocation.Stock_Id).ToList();
-            var stockIds = allocationsByStock.Select(group => group.Key).ToList();
-            var stockById = await _dbContext.StockDetails
-                .Where(stock => stockIds.Contains(stock.Stock_Id) && stock.IsActive && !stock.IsDeleted)
+            if (allocations.Any(allocation =>
+                !inwardItemIds.Contains(allocation.Inward_Item_Id)))
+            {
+                throw new InvalidOperationException(
+                    "Each stock utilization entry must reference an inward item.");
+            }
+
+            var allocationsByStock = allocations
+                .GroupBy(allocation => allocation.Stock_Id)
+                .ToList();
+
+            var stockIds = allocationsByStock
+                .Select(group => group.Key)
+                .ToList();
+
+            var stockById = await _dbContext.StockDetails.FromSqlRaw("SELECT * FROM dbo.StockDetail WITH (UPDLOCK, ROWLOCK)")
+                .Where(stock => stockIds.Contains(stock.Stock_Id)
+                             && stock.IsActive
+                             && !stock.IsDeleted)
                 .ToDictionaryAsync(stock => stock.Stock_Id);
 
             if (stockById.Count != stockIds.Count)
-                throw new InvalidOperationException("One or more selected stock details are unavailable.");
+                throw new InvalidOperationException(
+                    "One or more selected stock details are unavailable.");
 
             foreach (var stockAllocation in allocationsByStock)
             {
                 var stock = stockById[stockAllocation.Key];
-                var utilizedQuantity = stockAllocation.Sum(allocation => allocation.Quantity);
-                var availableQuantity = stock.BalQty ?? stock.Qty;
-                if (utilizedQuantity > availableQuantity)
-                    throw new InvalidOperationException($"Stock {stock.StockNo} has insufficient balance quantity.");
 
-                stock.BalQty = availableQuantity - utilizedQuantity;
+                var currentAllocatedQty = stockAllocation.Sum(x => x.Quantity);
+
+                var availableQuantity = stock.BalQty ?? stock.Qty;
+
+                if (currentAllocatedQty > availableQuantity)
+                {
+                    throw new InvalidOperationException(
+                        $"Stock {stock.StockNo} has insufficient balance quantity.");
+                }
+
+                // Get previous allocated quantity for this Stock_Id
+                var previousAllocatedQty = stock.AllotedQty ?? 0;
+
+                // Add current allocated quantity to previous allocated quantity
+                stock.AllotedQty = previousAllocatedQty + currentAllocatedQty;
+
+                // Update available balance
+                stock.BalQty = availableQuantity - currentAllocatedQty;
+
                 foreach (var allocation in stockAllocation)
                 {
                     allocation.Id = 0;
-                    allocation.Inward_Stock_Id = allocation.Inward_Stock_Id == Guid.Empty
-                        ? Guid.NewGuid()
-                        : allocation.Inward_Stock_Id;
+
+                    allocation.Inward_Stock_Id =
+                        allocation.Inward_Stock_Id == Guid.Empty
+                            ? Guid.NewGuid()
+                            : allocation.Inward_Stock_Id;
+
                     allocation.Inward_Id = inwardId;
                     allocation.Uom_Id ??= stock.Uom_Id;
                     allocation.CreatedAt ??= DateTime.UtcNow;
@@ -242,6 +333,7 @@ namespace Erp.Repository.Implementation.Production
             await _dbContext.InwardStocks.AddRangeAsync(allocations);
         }
 
+
         private async Task RestoreStockBalances(IEnumerable<InwardStockDTO> allocations)
         {
             var allocationList = allocations.ToList();
@@ -249,15 +341,22 @@ namespace Erp.Repository.Implementation.Production
                 return;
 
             var stockIds = allocationList.Select(allocation => allocation.Stock_Id).Distinct().ToList();
-            var stockById = await _dbContext.StockDetails
+            var stockById = await _dbContext.StockDetails.FromSqlRaw("SELECT * FROM dbo.StockDetail WITH (UPDLOCK, ROWLOCK)")
                 .Where(stock => stockIds.Contains(stock.Stock_Id))
                 .ToDictionaryAsync(stock => stock.Stock_Id);
 
-            foreach (var stockAllocation in allocationList.GroupBy(allocation => allocation.Stock_Id))
+            foreach (var stockAllocation in allocationList.GroupBy(x => x.Stock_Id))
             {
                 if (stockById.TryGetValue(stockAllocation.Key, out var stock))
                 {
-                    stock.BalQty = (stock.BalQty ?? stock.Qty) + stockAllocation.Sum(allocation => allocation.Quantity);
+                    var restoredQty = stockAllocation.Sum(x => x.Quantity);
+
+                    stock.BalQty = (stock.BalQty ?? stock.Qty) + restoredQty;
+
+                    stock.AllotedQty = Math.Max(
+                        0,
+                        (stock.AllotedQty ?? 0) - restoredQty
+                    );
                 }
             }
         }
@@ -297,23 +396,25 @@ namespace Erp.Repository.Implementation.Production
 
         public async Task<IEnumerable<object>> GetInward()
         {
-           return await _dbContext.InwardMaster.Join(_dbContext.Supplier,
-                    inward => inward.Supplier_Id,
-                    supplier => supplier.Supplier_Id,
-                    (inward, supplier) => new
-                    {
-                        Id = inward.Id,
-                        Inward_Id = inward.Inward_Id,
-                        Inward_Number = inward.Inward_Number,
-                        Inward_Date = inward.Inward_Date,
-                        JobOrder_Number = inward.JobOrder_Number,
-                        Supplier_Id = inward.Supplier_Id,
-                        Supplier_Dc_Number = inward.Supplier_Dc_Number,
-                        Remarks = inward.Remarks,
-                        Supplier_Name = supplier.Supplier_Name
-                    })
-                    .OrderByDescending(x => x.Inward_Number)
-                    .ToListAsync();
+            return await _dbContext.InwardMaster.Join(_dbContext.Supplier,
+                     inward => inward.Supplier_Id,
+                     supplier => supplier.Supplier_Id,
+                     (inward, supplier) => new
+                     {
+                         Id = inward.Id,
+                         Inward_Id = inward.Inward_Id,
+                         Inward_Number = inward.Inward_Number,
+                         Inward_Date = inward.Inward_Date,
+                         JobOrder_Number = inward.JobOrder_Number,
+                         Supplier_Id = inward.Supplier_Id,
+                         Supplier_Dc_Number = inward.Supplier_Dc_Number,
+                         Remarks = inward.Remarks,
+                         AmendmentReviewRequired = inward.AmendmentReviewRequired,
+                         AmendmentVersion = inward.AmendmentVersion,
+                         Supplier_Name = supplier.Supplier_Name
+                     })
+                     .OrderByDescending(x => x.Inward_Number)
+                     .ToListAsync();
         }
     }
 }

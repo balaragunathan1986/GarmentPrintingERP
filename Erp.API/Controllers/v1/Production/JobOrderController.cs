@@ -84,6 +84,10 @@ namespace Erp.API.Controllers.v1.Production
                 var jobOrder = await _jobOrderService.Save(model);
                 return Ok(ApiResponse<object>.SuccessResponse(jobOrder, "Job Order saved successfully..!"));
             }
+            catch (Exception ex) when (ex is InvalidOperationException || ex is ArgumentException)
+            {
+                return BadRequest(ApiResponse<string>.ErrorResponse(null, ex.Message));
+            }
             catch (Exception ex)
             {
                 _logger.LogError(ex, "Error saving job order.");
@@ -108,10 +112,39 @@ namespace Erp.API.Controllers.v1.Production
             {
                 return NotFound(ApiResponse<string>.ErrorResponse(ex.Message, "Job Order not found."));
             }
+            catch (Exception ex) when (ex is InvalidOperationException || ex is ArgumentException)
+            {
+                return BadRequest(ApiResponse<string>.ErrorResponse(null, ex.Message));
+            }
             catch (Exception ex)
             {
                 _logger.LogError(ex, "Error updating job order {JobOrderId}.", model.JobOrder_Id);
                 return StatusCode(500, ApiResponse<string>.ErrorResponse(null, "Failed to update job order."));
+            }
+        }
+
+        [HttpPut("{JobOrder_Id:guid}/quantities")]
+        public async Task<IActionResult> AmendQuantities(Guid JobOrder_Id, [FromBody] JobOrderQuantityAmendment amendment)
+        {
+            if (!ModelState.IsValid)
+                return BadRequest(ApiResponse<string>.ErrorResponse(null, "Invalid request data."));
+            try
+            {
+                var jobOrder = await _jobOrderService.AmendQuantities(JobOrder_Id, amendment);
+                return Ok(ApiResponse<object>.SuccessResponse(jobOrder, "Job Order quantities updated successfully..!"));
+            }
+            catch (KeyNotFoundException ex)
+            {
+                return NotFound(ApiResponse<string>.ErrorResponse(ex.Message, "Job Order not found."));
+            }
+            catch (Exception ex) when (ex is InvalidOperationException || ex is ArgumentException)
+            {
+                return BadRequest(ApiResponse<string>.ErrorResponse(null, ex.Message));
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Error amending job order {JobOrderId}.", JobOrder_Id);
+                return StatusCode(500, ApiResponse<string>.ErrorResponse(null, "Failed to amend Job Order quantities."));
             }
         }
 

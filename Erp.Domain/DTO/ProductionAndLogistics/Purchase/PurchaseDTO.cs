@@ -33,6 +33,7 @@ namespace Erp.Domain.DTO.ProductionAndLogistics.Purchase
         public decimal Net_Amount { get; set; }
         [StringLength(1000)]
         public string? Remarks { get; set; }
+        public string? PurchaseOrderTermsConditions { get; set; }
         public bool IsApproved { get; set; }
         public Guid? ApprovedBy { get; set; }
         public DateTime? ApprovedAt { get; set; }

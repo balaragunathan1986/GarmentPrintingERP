@@ -89,6 +89,7 @@ namespace Erp.Repository.Implementation.Purchase
                     Other_Charges = purchase.Other_Charges,
                     Net_Amount = purchase.Net_Amount,
                     Remarks = purchase.Remarks,
+                    PurchaseOrderTermsConditions = purchase.PurchaseOrderTermsConditions,
                     IsApproved = purchase.IsApproved,
                     ApprovedBy = purchase.ApprovedBy,
                     ApprovedAt = purchase.ApprovedAt,
@@ -208,6 +209,7 @@ namespace Erp.Repository.Implementation.Purchase
                     Other_Charges = source.Other_Charges,
                     Net_Amount = source.Net_Amount,
                     Remarks = source.Remarks,
+                    PurchaseOrderTermsConditions = source.PurchaseOrderTermsConditions,
                     IsApproved = source.IsApproved,
                     ApprovedBy = source.ApprovedBy,
                     ApprovedAt = source.ApprovedAt,
@@ -278,6 +280,7 @@ namespace Erp.Repository.Implementation.Purchase
                 purchase.Net_Amount = source.Net_Amount;
 
                 purchase.Remarks = source.Remarks;
+                purchase.PurchaseOrderTermsConditions = source.PurchaseOrderTermsConditions;
 
                 purchase.IsApproved = source.IsApproved;
                 purchase.ApprovedBy = source.ApprovedBy;

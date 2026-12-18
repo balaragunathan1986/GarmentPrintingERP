@@ -15,6 +15,7 @@ namespace Erp.Domain.DTO.ProductionAndLogistics
         public Guid ColorID { get; set; }
         public Guid SizeID { get; set; }
         public Guid UomID { get; set; }
+        [Column(TypeName = "decimal(18,3)")]
         public decimal? Qty { get; set; }
 
         [NotMapped]

@@ -20,6 +20,7 @@ namespace Erp.Domain.DTO.ProductionAndLogistics
         public string? VehicleNo { get; set; }
         public string? Status { get; set; }
         public string? Remarks { get; set; }
+        public bool HasBeenPrinted { get; set; }
 
         [NotMapped]
         public string? Inward_Number { get; set; }

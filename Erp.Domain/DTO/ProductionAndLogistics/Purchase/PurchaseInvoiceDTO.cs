@@ -31,6 +31,7 @@ namespace Erp.Domain.DTO.ProductionAndLogistics.Purchase
         public string? supp_inv_no { get; set; }
         public DateTime? supp_inv_date { get; set; }
         public string? ref_no { get; set; }
+        public string? PurchaseOrderTermsConditions { get; set; }
     }
 
     [Table("PurchaseInvoice_Detail")]

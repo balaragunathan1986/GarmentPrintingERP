@@ -24,6 +24,20 @@ namespace Erp.Domain.Model.Production
         public DateTime? ApprovedDate { get; set; }
         public string ApprovalStatus { get; set; } = "Pending";
         public string? Remarks { get; set; }
+        public int AmendmentVersion { get; set; }
         public List<JobOrderDetailDTO> JobOrder_Details { get; set; } = new();
+    }
+
+    public class JobOrderQuantityAmendment
+    {
+        public string? UpdatedBy { get; set; }
+        public int AmendmentVersion { get; set; }
+        public List<JobOrderQuantityAmendmentDetail> Details { get; set; } = new();
+    }
+
+    public class JobOrderQuantityAmendmentDetail
+    {
+        public Guid JobOrder_Details_Id { get; set; }
+        public decimal? Qty { get; set; }
     }
 }

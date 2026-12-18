@@ -10,6 +10,7 @@ namespace Erp.Services.Interfaces.Production
         Task<JobOrderMasterDTO> GetJobOrder(Guid jobOrderId);
         Task<JobOrderMasterDTO> Save(JobOrderModel model);
         Task<JobOrderMasterDTO> Update(JobOrderModel model);
+        Task<JobOrderMasterDTO> AmendQuantities(Guid jobOrderId, JobOrderQuantityAmendment amendment);
         Task<bool> Delete(Guid jobOrderId, string? deletedBy);
     }
 }

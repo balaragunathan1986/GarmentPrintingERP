@@ -29,6 +29,9 @@ namespace Erp.Services.Implementation.Production
         public async Task<JobOrderMasterDTO> Update(JobOrderModel model)
             => await _jobOrderRepository.Update(model);
 
+        public async Task<JobOrderMasterDTO> AmendQuantities(Guid jobOrderId, JobOrderQuantityAmendment amendment)
+            => await _jobOrderRepository.AmendQuantities(jobOrderId, amendment);
+
         public async Task<bool> Delete(Guid jobOrderId, string? deletedBy)
             => await _jobOrderRepository.Delete(jobOrderId, deletedBy);
     }

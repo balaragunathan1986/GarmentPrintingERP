@@ -27,6 +27,8 @@ namespace Erp.Domain.DTO.ProductionAndLogistics
         public DateTime? ApprovedDate { get; set; }
         public string ApprovalStatus { get; set; } = "Pending";
         public string? Remarks { get; set; }
+        public bool AmendmentReviewRequired { get; set; }
+        public int AmendmentVersion { get; set; }
 
         [NotMapped]
         public string? Supplier_Name { get; set; }
