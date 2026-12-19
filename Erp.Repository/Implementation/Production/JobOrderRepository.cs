@@ -16,8 +16,19 @@ namespace Erp.Repository.Implementation.Production
             _dbContext = dbContext;
         }
 
-        public Task<string> GenerateNumber() => DocumentNumberGenerator.Generate(_dbContext, nameof(Utility.Costants.JobOrder),
-            _dbContext.JobOrderMaster.Select(x => x.JobOrder_Number));
+        public async Task<string> GenerateNumber(string? jobOrdType = null)
+        {
+            var type = jobOrdType?.Trim().ToUpperInvariant();
+            if (type is not (null or "" or "O" or "Q" or "S"))
+                throw new ArgumentException("Invalid Job Order type.", nameof(jobOrdType));
+
+            var entryType = type == "S" ? "SampleJobOrder" : nameof(Utility.Costants.JobOrder);
+            var prefix = await DocumentNumberGenerator.GetPrefix(_dbContext, entryType);
+            var numbers = _dbContext.JobOrderMaster
+                .Where(x => x.JobOrder_Number != null && x.JobOrder_Number.StartsWith(prefix + "-"))
+                .Select(x => x.JobOrder_Number);
+            return await DocumentNumberGenerator.Generate(_dbContext, entryType, numbers);
+        }
 
         public async Task<List<JobOrderMasterDTO>> GetJobOrders()
         {
@@ -81,7 +92,7 @@ namespace Erp.Repository.Implementation.Production
                 {
                     model.JobOrder_Id = Guid.NewGuid();
                 }
-                if (NormalizeGuid(model.Quotation_Id) is Guid quotationId)
+                if (model.Cancel != true && NormalizeGuid(model.Quotation_Id) is Guid quotationId)
                     await ValidateQuotationQuantities(quotationId, model.JobOrder_Id, model.JobOrder_Details ?? new());
 
                 var jobOrder = new JobOrderMasterDTO
@@ -164,6 +175,9 @@ namespace Erp.Repository.Implementation.Production
                         saved.JobOrder_Details_Id == detail.JobOrder_Details_Id && saved.Qty == detail.Qty
                         && saved.ItemID == detail.ItemID && saved.ColorID == detail.ColorID
                         && saved.SizeID == detail.SizeID && saved.UomID == detail.UomID));
+                if ((quantitiesChanged || jobOrder.Cancel == true) && model.Cancel != true
+                    && NormalizeGuid(model.Quotation_Id) is Guid quotationId)
+                    await ValidateQuotationQuantities(quotationId, model.JobOrder_Id, incomingDetails);
                 var linkedInwards = await GetLinkedInwards(jobOrder.JobOrder_Number);
                 if (linkedInwards.Count > 0)
                 {
@@ -292,6 +306,10 @@ namespace Erp.Repository.Implementation.Production
             if (incoming.Any(detail => detail.Qty == null || detail.Qty <= 0 || detail.Qty > 999999999999999.999m
                 || decimal.Round(detail.Qty.Value, 3) != detail.Qty.Value))
                 throw new ArgumentException("Job Order quantities must be positive, within the supported range, and have at most three decimal places.");
+            if (jobOrder.Cancel != true && jobOrder.Quotation_Id is Guid quotationId
+                && incoming.Any(detail => existing.Single(saved => saved.JobOrder_Details_Id == detail.JobOrder_Details_Id).Qty != detail.Qty))
+                await ValidateQuotationQuantities(quotationId, jobOrderId,
+                    incoming.Select(detail => new JobOrderDetailDTO { Qty = detail.Qty }).ToList());
 
             var now = DateTime.UtcNow;
             var changed = false;
@@ -339,23 +357,23 @@ namespace Erp.Repository.Implementation.Production
             if (!await _dbContext.QuotationMaster.AnyAsync(quotation => quotation.Quotation_Id == quotationId && quotation.DeletedAt == null))
                 throw new InvalidOperationException("The Job Order quotation could not be verified.");
             var quoted = await _dbContext.QuotationDetails.AsNoTracking()
-                .Where(detail => detail.Quotation_Id == quotationId && detail.DeletedAt == null).ToListAsync();
+                .Where(detail => detail.Quotation_Id == quotationId && detail.DeletedAt == null
+                    && (detail.DeletedBy == null || detail.DeletedBy == "")).ToListAsync();
             var otherIds = await _dbContext.JobOrderMaster.AsNoTracking()
-                .Where(order => order.DeletedAt == null && order.Quotation_Id == quotationId && order.JobOrder_Id != jobOrderId)
+                .Where(order => order.DeletedAt == null && (order.DeletedBy == null || order.DeletedBy == "")
+                    && order.Cancel != true && order.Quotation_Id == quotationId && order.JobOrder_Id != jobOrderId)
                 .Select(order => order.JobOrder_Id).ToListAsync();
             var otherDetails = await _dbContext.JobOrderDetails.AsNoTracking()
-                .Where(detail => otherIds.Contains(detail.JobOrder_Id) && detail.DeletedAt == null).ToListAsync();
-            var lines = details.Concat(otherDetails).ToList();
-            if (details.Count == 0 || lines.Any(line => line.Qty is null || line.Qty <= 0))
-                throw new InvalidOperationException("Job Order quantities must be positive before quotation review.");
-            foreach (var group in lines.GroupBy(line => new { line.ItemID, line.ColorID, line.SizeID, line.UomID }))
-            {
-                var matching = quoted.Where(line => line.ItemID == group.Key.ItemID && line.ColorID == group.Key.ColorID
-                    && line.SizeID == group.Key.SizeID && line.UomID == group.Key.UomID).ToList();
-                if (matching.Count == 0 || matching.Any(line => line.Qty is null || line.Qty <= 0)
-                    || group.Sum(line => line.Qty!.Value) > matching.Sum(line => line.Qty!.Value))
-                    throw new InvalidOperationException("Combined Job Order quantities must not exceed the quotation quantities before review.");
-            }
+                .Where(detail => otherIds.Contains(detail.JobOrder_Id) && detail.DeletedAt == null
+                    && (detail.DeletedBy == null || detail.DeletedBy == "")).ToListAsync();
+            if (quoted.Count == 0 || quoted.Any(line => line.Qty is null || line.Qty < 0))
+                throw new InvalidOperationException("The quotation quantities could not be verified.");
+            if (details.Count == 0 || details.Any(line => line.Qty is null || line.Qty <= 0)
+                || otherDetails.Any(line => line.Qty is null || line.Qty < 0))
+                throw new InvalidOperationException("Job Order quantities could not be verified.");
+            if (details.Sum(line => line.Qty!.Value) + otherDetails.Sum(line => line.Qty!.Value)
+                > quoted.Sum(line => line.Qty!.Value))
+                throw new InvalidOperationException("Combined Job Order quantities must not exceed the available quotation quantity.");
         }
 
         private Task<List<InwardMasterDTO>> GetLinkedInwards(string jobOrderNumber)

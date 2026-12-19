@@ -14,8 +14,8 @@ namespace Erp.Services.Implementation.Production
             _jobOrderRepository = jobOrderRepository;
         }
 
-        public async Task<string> GenerateDocumentNumber()
-            => await _jobOrderRepository.GenerateNumber();
+        public async Task<string> GenerateDocumentNumber(string? jobOrdType = null)
+            => await _jobOrderRepository.GenerateNumber(jobOrdType);
 
         public async Task<List<JobOrderMasterDTO>> GetJobOrders()
             => await _jobOrderRepository.GetJobOrders();

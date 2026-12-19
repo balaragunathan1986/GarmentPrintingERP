@@ -45,6 +45,7 @@ FROM (VALUES
     ('Wages', 'WG'),
     ('Quotation', 'QT'),
     ('Job Order', 'JO'),
+    ('SampleJob Order', 'SO'),
     ('Issue', 'IS'),
     ('Inward', 'IW'),
     ('Outward', 'OW'),

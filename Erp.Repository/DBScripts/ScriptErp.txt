@@ -2265,3 +2265,7 @@ GO
 alter TABLE [Bankdetails] ADD IsActive bit 
 
 ALTER TABLE [dbo].[Bankdetails] ADD  DEFAULT ((0)) FOR [IsActive]
+
+
+insert into DocumentPrefix_Master(Document_Name,Prefix,CreatedBy,IsActive)values
+('SampleJob Order','SO','System',1)

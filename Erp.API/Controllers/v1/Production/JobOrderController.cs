@@ -21,11 +21,11 @@ namespace Erp.API.Controllers.v1.Production
         }
 
         [HttpGet("GenerateDocumentNumber")]
-        public async Task<IActionResult> GenerateDocumentNumber()
+        public async Task<IActionResult> GenerateDocumentNumber([FromQuery] string? jobOrdType = null)
         {
             try
             {
-                var jobOrderNumber = await _jobOrderService.GenerateDocumentNumber();
+                var jobOrderNumber = await _jobOrderService.GenerateDocumentNumber(jobOrdType);
                 return Ok(ApiResponse<object>.SuccessResponse(
                     jobOrderNumber,
                     "Job Order Number generated successfully..!"));

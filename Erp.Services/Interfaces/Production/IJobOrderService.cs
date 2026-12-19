@@ -5,7 +5,7 @@ namespace Erp.Services.Interfaces.Production
 {
     public interface IJobOrderService
     {
-        Task<string> GenerateDocumentNumber();
+        Task<string> GenerateDocumentNumber(string? jobOrdType = null);
         Task<List<JobOrderMasterDTO>> GetJobOrders();
         Task<JobOrderMasterDTO> GetJobOrder(Guid jobOrderId);
         Task<JobOrderMasterDTO> Save(JobOrderModel model);
