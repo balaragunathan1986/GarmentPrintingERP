@@ -2275,3 +2275,13 @@ alter table JobOrder_Master add SampleOrder_Number [nvarchar](20) null
 
 
 alter table  JobOrder_Master add SampleOrderConverted BIT NOT NULL DEFAULT (0)
+
+
+
+ALTER TABLE Purchase_Master
+ADD PrintAttempts INT NOT NULL
+CONSTRAINT DF_Purchase_Master_PrintAttempts DEFAULT 0;
+
+ALTER TABLE PurchaseReceipt_Master
+ADD PrintAttempts INT NOT NULL
+CONSTRAINT DF_PurchaseReceipt_Master_PrintAttempts DEFAULT 0;

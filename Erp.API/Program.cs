@@ -1,4 +1,5 @@
 using Erp.Repository.Data;
+using Erp.Repository.Implementation;
 using Erp.Repository.Implementation.Account;
 using Erp.Repository.Implementation.Master;
 using Erp.Repository.Implementation.Production;
@@ -171,6 +172,7 @@ builder.Services.AddTransient<IInternalMemoReturnService, InternalMemoReturnServ
 
 // Add Repository to the container.
 builder.Services.AddTransient<IAccountRepository, AccountRepository>();
+builder.Services.AddTransient<DocumentPrintRepository>();
 #region Masters Repository
 builder.Services.AddTransient<IUomRepository, UomRepository>();
 builder.Services.AddTransient<IDepartmentRepository, DepartmentRepository>();

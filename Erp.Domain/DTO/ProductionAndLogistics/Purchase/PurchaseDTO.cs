@@ -1,6 +1,7 @@
 using Erp.Domain.Model;
 using System.ComponentModel.DataAnnotations;
 using System.ComponentModel.DataAnnotations.Schema;
+using System.Text.Json.Serialization;
 
 namespace Erp.Domain.DTO.ProductionAndLogistics.Purchase
 {
@@ -35,6 +36,8 @@ namespace Erp.Domain.DTO.ProductionAndLogistics.Purchase
         public string? Remarks { get; set; }
         public string? PurchaseOrderTermsConditions { get; set; }
         public bool IsApproved { get; set; }
+        [JsonIgnore]
+        public int PrintAttempts { get; set; }
         public Guid? ApprovedBy { get; set; }
         public DateTime? ApprovedAt { get; set; }
         public bool IsClosed { get; set; }

@@ -8,6 +8,7 @@ namespace Erp.Repository.Interfaces.Purchase
         Task<string> GenerateNumber();
         Task<List<PurchaseMasterListDTO>> GetPurchases(string? searchText, DateTime? fromDate, DateTime? toDate);
         Task<PurchaseViewModel?> GetPurchase(Guid purchaseId);
+        Task<bool?> RecordPrintAttempt(Guid purchaseId);
         Task<PurchaseViewModel> Save(PurchaseViewModel purchase);
         Task<PurchaseViewModel> Update(PurchaseViewModel purchase);
         Task<bool> Delete(Guid purchaseId, string? deletedBy);

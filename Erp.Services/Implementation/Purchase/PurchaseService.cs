@@ -25,6 +25,9 @@ namespace Erp.Services.Implementation.Purchase
         public Task<PurchaseViewModel?> GetPurchase(Guid purchaseId)
             => _purchaseRepository.GetPurchase(purchaseId);
 
+        public Task<bool?> RecordPrintAttempt(Guid purchaseId)
+            => _purchaseRepository.RecordPrintAttempt(purchaseId);
+
         public Task<PurchaseViewModel> Save(PurchaseViewModel purchase)
             => _purchaseRepository.Save(purchase);
 

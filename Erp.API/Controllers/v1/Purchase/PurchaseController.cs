@@ -76,6 +76,23 @@ namespace Erp.API.Controllers.v1.Purchase
             }
         }
 
+        [HttpPost("{purchaseId:guid}/PrintAttempt")]
+        public async Task<IActionResult> RecordPrintAttempt(Guid purchaseId)
+        {
+            try
+            {
+                var original = await _purchaseService.RecordPrintAttempt(purchaseId);
+                return original.HasValue
+                    ? Ok(ApiResponse<object>.SuccessResponse(new { isOriginal = original.Value }, "Print attempt recorded."))
+                    : Conflict(ApiResponse<string>.ErrorResponse(null, "Purchase not found or no longer approved for printing."));
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Error recording print attempt for purchase {PurchaseId}.", purchaseId);
+                return StatusCode(500, ApiResponse<string>.ErrorResponse(null, "Failed to record purchase print attempt."));
+            }
+        }
+
         [HttpPost]
         public async Task<IActionResult> Post([FromBody] PurchaseViewModel model)
         {

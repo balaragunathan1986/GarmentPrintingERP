@@ -1,6 +1,19 @@
 # cshell-api
 Coconut Shell charcoal manufacture and sales.
 
+## Purchase print tracking
+
+Before deploying, run `Erp.Repository\DBScripts\PurchasePrintAttempts.sql` against
+the SQL Server database. The first recorded print attempt for an approved purchase
+is Original; later attempts are Duplicate Copy across all users. Existing purchases
+start at zero unless their print counts are populated separately. An attempt is
+recorded before opening the print dialog, even if printing is cancelled or fails.
+
+For purchase receipts, returns and invoices, job orders, inward, outward, finance
+invoices and payments, run `Erp.Repository\DBScripts\DocumentPrintAttempts.sql`.
+Their print attempts are shared across users. Existing local browser print history
+cannot be migrated automatically; existing rows start at zero unless populated separately.
+
 ## Purchase approved rates
 
 Before deploying, run `Erp.Repository\DBScripts\PurchaseApprovedRate.sql` against the

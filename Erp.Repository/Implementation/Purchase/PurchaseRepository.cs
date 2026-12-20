@@ -18,6 +18,19 @@ namespace Erp.Repository.Implementation.Purchase
         public Task<string> GenerateNumber() => DocumentNumberGenerator.Generate(_dbContext, nameof(Utility.Costants.Purchase),
             _dbContext.PurchaseMaster.Select(x => x.Purchase_No));
 
+        public async Task<bool?> RecordPrintAttempt(Guid purchaseId)
+        {
+            var approved = _dbContext.PurchaseMaster.Where(purchase =>
+                purchase.Purchase_Id == purchaseId && purchase.DeletedAt == null && purchase.IsApproved);
+            var first = await approved.Where(purchase => purchase.PrintAttempts == 0)
+                .ExecuteUpdateAsync(setters => setters.SetProperty(purchase => purchase.PrintAttempts, 1));
+            if (first > 0) return true;
+
+            var duplicate = await approved.Where(purchase => purchase.PrintAttempts > 0)
+                .ExecuteUpdateAsync(setters => setters.SetProperty(purchase => purchase.PrintAttempts, purchase => purchase.PrintAttempts + 1));
+            return duplicate > 0 ? false : null;
+        }
+
         public async Task<List<PurchaseMasterListDTO>> GetPurchases(
             string? searchText,
             DateTime? fromDate,
