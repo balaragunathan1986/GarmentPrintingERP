@@ -2269,3 +2269,9 @@ ALTER TABLE [dbo].[Bankdetails] ADD  DEFAULT ((0)) FOR [IsActive]
 
 insert into DocumentPrefix_Master(Document_Name,Prefix,CreatedBy,IsActive)values
 ('SampleJob Order','SO','System',1)
+
+
+alter table JobOrder_Master add SampleOrder_Number [nvarchar](20) null
+
+
+alter table  JobOrder_Master add SampleOrderConverted BIT NOT NULL DEFAULT (0)

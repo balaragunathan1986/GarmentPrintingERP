@@ -1,5 +1,6 @@
 using Erp.Domain.DTO.ProductionAndLogistics;
 using Erp.Domain.Model;
+using System.ComponentModel.DataAnnotations;
 
 namespace Erp.Domain.Model.Production
 {
@@ -10,6 +11,9 @@ namespace Erp.Domain.Model.Production
         public string JobOrder_Number { get; set; } = string.Empty;
         public string? Job_Order_Ref { get; set; }
         public Guid? Quotation_Id { get; set; }
+        [MaxLength(20)]
+        public string? SampleOrder_Number { get; set; }
+        public bool SampleOrderConverted { get; set; }
         public int Company_Id { get; set; }
         public int Supplier_Id { get; set; }
         public Guid? Style_Id { get; set; }

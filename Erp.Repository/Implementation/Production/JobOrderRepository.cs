@@ -88,6 +88,7 @@ namespace Erp.Repository.Implementation.Production
             try
             {
                 var now = DateTime.UtcNow;
+                var sampleOrder = NormalizeSampleOrder(model);
                 if (model.JobOrder_Id == Guid.Empty)
                 {
                     model.JobOrder_Id = Guid.NewGuid();
@@ -101,6 +102,8 @@ namespace Erp.Repository.Implementation.Production
                     JobOrder_Number = model.JobOrder_Number,
                     Job_Order_Ref = model.Job_Order_Ref,
                     Quotation_Id = NormalizeGuid(model.Quotation_Id),
+                    SampleOrder_Number = sampleOrder.Number,
+                    SampleOrderConverted = sampleOrder.Converted,
                     Company_Id = model.Company_Id,
                     Supplier_Id = model.Supplier_Id,
                     Style_Id = model.Style_Id,
@@ -164,6 +167,7 @@ namespace Erp.Repository.Implementation.Production
                     throw new InvalidOperationException("This Job Order requires quotation amendment review. Reload it before saving.");
                 if (jobOrder.AmendmentVersion != model.AmendmentVersion)
                     throw new InvalidOperationException("The Job Order has changed since it was opened. Reload it before saving.");
+                var sampleOrder = NormalizeSampleOrder(model);
 
                 var existingDetails = await _dbContext.JobOrderDetails
                     .Where(detail => detail.JobOrder_Id == model.JobOrder_Id && detail.DeletedAt == null)
@@ -187,6 +191,8 @@ namespace Erp.Repository.Implementation.Production
                     if (Text(jobOrder.JobOrder_Number) != Text(model.JobOrder_Number)
                         || Text(jobOrder.Job_Order_Ref) != Text(model.Job_Order_Ref)
                         || jobOrder.Quotation_Id != NormalizeGuid(model.Quotation_Id)
+                        || Text(jobOrder.SampleOrder_Number) != Text(sampleOrder.Number)
+                        || jobOrder.SampleOrderConverted != sampleOrder.Converted
                         || jobOrder.Company_Id != model.Company_Id || jobOrder.Supplier_Id != model.Supplier_Id
                         || jobOrder.Style_Id != model.Style_Id || jobOrder.JobOrder_Date?.Date != model.JobOrder_Date?.Date
                         || Text(jobOrder.Currency) != Text(model.Currency) || jobOrder.ExcessPer != model.ExcessPer
@@ -219,6 +225,8 @@ namespace Erp.Repository.Implementation.Production
                 jobOrder.JobOrder_Number = model.JobOrder_Number;
                 jobOrder.Job_Order_Ref = model.Job_Order_Ref;
                 jobOrder.Quotation_Id = NormalizeGuid(model.Quotation_Id);
+                jobOrder.SampleOrder_Number = sampleOrder.Number;
+                jobOrder.SampleOrderConverted = sampleOrder.Converted;
                 jobOrder.Company_Id = model.Company_Id;
                 jobOrder.Supplier_Id = model.Supplier_Id;
                 jobOrder.Style_Id = model.Style_Id;
@@ -376,6 +384,20 @@ namespace Erp.Repository.Implementation.Production
                 throw new InvalidOperationException("Combined Job Order quantities must not exceed the available quotation quantity.");
         }
 
+        private static (string? Number, bool Converted) NormalizeSampleOrder(JobOrderModel model)
+        {
+            if (!string.Equals(model.JobOrdType?.Trim(), "A", StringComparison.OrdinalIgnoreCase))
+                return (null, false);
+
+            var number = model.SampleOrder_Number?.Trim();
+            if (string.IsNullOrWhiteSpace(number))
+                throw new ArgumentException("Sample Order Number is required for an Against Sample Job Order.");
+            if (number.Length > 20)
+                throw new ArgumentException("Sample Order Number must not exceed 20 characters.");
+
+            return (number, true);
+        }
+
         private Task<List<InwardMasterDTO>> GetLinkedInwards(string jobOrderNumber)
         {
             var number = jobOrderNumber.Trim().ToLower();
@@ -451,6 +473,8 @@ namespace Erp.Repository.Implementation.Production
                     JobOrder_Number = master.JobOrder_Number,
                     Job_Order_Ref = master.Job_Order_Ref,
                     Quotation_Id = master.Quotation_Id,
+                    SampleOrder_Number = master.SampleOrder_Number,
+                    SampleOrderConverted = master.SampleOrderConverted,
                     Company_Id = master.Company_Id,
                     Supplier_Id = master.Supplier_Id,
                     Style_Id = master.Style_Id,
