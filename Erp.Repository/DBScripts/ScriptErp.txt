@@ -2285,3 +2285,42 @@ CONSTRAINT DF_Purchase_Master_PrintAttempts DEFAULT 0;
 ALTER TABLE PurchaseReceipt_Master
 ADD PrintAttempts INT NOT NULL
 CONSTRAINT DF_PurchaseReceipt_Master_PrintAttempts DEFAULT 0;
+
+
+ALTER TABLE PurchaseReturn_Master
+ADD PrintAttempts INT NOT NULL
+CONSTRAINT DF_PurchaseReturn_Master_PrintAttempts DEFAULT 0;
+
+
+
+ALTER TABLE PurchaseInvoice_Master
+ADD PrintAttempts INT NOT NULL
+CONSTRAINT DF_PurchaseInvoice_Master_PrintAttempts DEFAULT 0;
+
+ALTER TABLE JobOrder_Master
+ADD PrintAttempts INT NOT NULL
+CONSTRAINT DF_JobOrder_Master_PrintAttempts DEFAULT 0;
+
+
+
+ALTER TABLE Inward_Master
+ADD PrintAttempts INT NOT NULL
+CONSTRAINT DF_Inward_Master_PrintAttempts DEFAULT 0;
+
+
+
+ALTER TABLE Outward
+ADD PrintAttempts INT NOT NULL
+CONSTRAINT DF_Outward_Master_PrintAttempts DEFAULT 0;
+
+
+
+ALTER TABLE Invoice_Master
+ADD PrintAttempts INT NOT NULL
+CONSTRAINT DF_Invoice_Master_PrintAttempts DEFAULT 0;
+
+
+
+ALTER TABLE Payment_Master
+ADD PrintAttempts INT NOT NULL
+CONSTRAINT DF_Payment_Master_PrintAttempts DEFAULT 0;
