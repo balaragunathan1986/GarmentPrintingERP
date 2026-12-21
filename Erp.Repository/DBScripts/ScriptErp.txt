@@ -2324,3 +2324,128 @@ CONSTRAINT DF_Invoice_Master_PrintAttempts DEFAULT 0;
 ALTER TABLE Payment_Master
 ADD PrintAttempts INT NOT NULL
 CONSTRAINT DF_Payment_Master_PrintAttempts DEFAULT 0;
+
+
+IF NOT EXISTS
+(
+    SELECT 1
+    FROM sys.objects
+    WHERE name = 'Email_Settings'
+      AND type = 'U'
+)
+BEGIN
+
+    CREATE TABLE [dbo].[Email_Settings]
+    (
+        -- Primary Key
+        [Id] INT IDENTITY(1,1) NOT NULL,
+
+        -- Business Identifier
+        [Email_Settings_Id] UNIQUEIDENTIFIER NOT NULL
+            DEFAULT NEWID(),
+
+        -- Company
+        [Company_Id] INT NOT NULL,
+
+        -- Email Identity
+        [Email_Name] NVARCHAR(100) NOT NULL,
+        [From_Name] NVARCHAR(150) NOT NULL,
+        [From_Email] NVARCHAR(250) NOT NULL,
+
+        -- Reply To
+        [ReplyTo_Name] NVARCHAR(150) NULL,
+        [ReplyTo_Email] NVARCHAR(250) NULL,
+
+        -- SMTP Configuration
+        [SMTP_Host] NVARCHAR(250) NOT NULL,
+        [SMTP_Port] INT NOT NULL DEFAULT 465,
+        [SMTP_Username] NVARCHAR(250) NOT NULL,
+        [SMTP_Password] NVARCHAR(MAX) NOT NULL,
+        [SMTP_Encryption] NVARCHAR(20) NOT NULL DEFAULT 'SSL',
+
+        -- IMAP Configuration
+        [IMAP_Host] NVARCHAR(250) NULL,
+        [IMAP_Port] INT NULL DEFAULT 993,
+        [IMAP_Username] NVARCHAR(250) NULL,
+        [IMAP_Password] NVARCHAR(MAX) NULL,
+        [IMAP_Encryption] NVARCHAR(20) NULL DEFAULT 'SSL',
+
+        -- Settings
+        [EnableOutgoingEmail] BIT NOT NULL DEFAULT 1,
+        [EnableIncomingEmail] BIT NOT NULL DEFAULT 0,
+        [IsDefault] BIT NOT NULL DEFAULT 0,
+        [IsActive] BIT NOT NULL DEFAULT 1,
+
+        -- Audit Fields
+        [CreatedBy] NVARCHAR(100) NOT NULL,
+        [CreatedAt] DATETIME NULL DEFAULT GETDATE(),
+
+        [UpdatedBy] NVARCHAR(100) NULL,
+        [UpdatedAt] DATETIME NULL,
+
+        [DeletedBy] NVARCHAR(100) NULL,
+        [DeletedAt] DATETIME NULL,
+
+        -- Primary Key
+        CONSTRAINT [PK_Email_Settings]
+            PRIMARY KEY CLUSTERED ([Id]),
+
+        -- Business ID
+        CONSTRAINT [UQ_Email_Settings_Id]
+            UNIQUE ([Email_Settings_Id]),
+
+        -- Company FK
+        CONSTRAINT [FK_Email_Settings_Company]
+            FOREIGN KEY ([Company_Id])
+            REFERENCES [dbo].[Company]([Id]),
+
+        -- SMTP Port Validation
+        CONSTRAINT [CK_Email_Settings_SMTP_Port]
+            CHECK ([SMTP_Port] BETWEEN 1 AND 65535),
+
+        -- IMAP Port Validation
+        CONSTRAINT [CK_Email_Settings_IMAP_Port]
+            CHECK ([IMAP_Port] IS NULL OR
+                   [IMAP_Port] BETWEEN 1 AND 65535)
+    );
+
+END;
+GO
+
+-- One default active email account per company
+IF NOT EXISTS
+(
+    SELECT 1
+    FROM sys.indexes
+    WHERE name = 'UX_Email_Settings_Default'
+      AND object_id = OBJECT_ID('dbo.Email_Settings')
+)
+BEGIN
+    CREATE UNIQUE NONCLUSTERED INDEX
+        [UX_Email_Settings_Default]
+    ON [dbo].[Email_Settings]([Company_Id])
+    WHERE [IsDefault] = 1
+      AND [IsActive] = 1
+      AND [DeletedAt] IS NULL;
+END;
+GO
+
+-- Company Lookup Index
+IF NOT EXISTS
+(
+    SELECT 1
+    FROM sys.indexes
+    WHERE name = 'IX_Email_Settings_Company'
+      AND object_id = OBJECT_ID('dbo.Email_Settings')
+)
+BEGIN
+    CREATE NONCLUSTERED INDEX
+        [IX_Email_Settings_Company]
+    ON [dbo].[Email_Settings]
+    (
+        [Company_Id],
+        [IsActive],
+        [DeletedAt]
+    );
+END;
+GO

@@ -42,7 +42,13 @@ namespace Erp.API.Controllers.v1.Purchase
                     return Conflict(ApiResponse<string>.ErrorResponse(null, "The purchase company is unavailable."));
                 var supplier = await db.Supplier.AsNoTracking()
                     .FirstOrDefaultAsync(item => item.Supplier_Id == master.Supplier_Id);
-                var pdf = pdfService.GeneratePdf(purchase, company, supplier);
+                var itemIds = purchase.Purchase_Details.Select(detail => detail.Item_Id).Distinct().ToArray();
+                var items = await db.Item.AsNoTracking().Where(item => itemIds.Contains(item.Item_Id)).ToListAsync();
+                var unitIds = purchase.Purchase_Details.Select(detail => detail.UOM_Id)
+                    .Concat(items.Select(item => item.Uom_Id)).Where(id => id.HasValue)
+                    .Select(id => id!.Value).Distinct().ToArray();
+                var units = await db.Uom.AsNoTracking().Where(unit => unitIds.Contains(unit.Uom_Id)).ToListAsync();
+                var pdf = pdfService.GeneratePdf(purchase, company, supplier, items, units);
                 var fileName = $"{SafeFileName(master.Purchase_No)}.pdf";
                 await emailSender.SendAsync(
                     company.Id,
