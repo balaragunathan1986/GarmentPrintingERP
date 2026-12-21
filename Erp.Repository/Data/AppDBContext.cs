@@ -26,6 +26,7 @@ namespace Erp.Repository.Data
         public DbSet<UserPermissions> UserPermissions { get; set; }
         public DbSet<ApplicationMenus> ApplicationMenus { get; set; }
         public DbSet<EmailSetup> EmailSetup { get; set; }
+        public DbSet<EmailSettings> EmailSettings { get; set; }
         public DbSet<VerifyCode> VerifyCode { get; set; }
 
         #region Masters
@@ -123,6 +124,7 @@ namespace Erp.Repository.Data
             modelBuilder.Entity<UserDTO>();
             modelBuilder.Entity<Roles>();
             modelBuilder.Entity<EmailSetup>();
+            modelBuilder.Entity<EmailSettings>();
             modelBuilder.Entity<VerifyCode>();
 
             modelBuilder.Entity<UomDTO>();

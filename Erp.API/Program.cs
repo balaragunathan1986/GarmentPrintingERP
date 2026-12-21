@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.DataProtection;
 using Erp.Repository.Data;
 using Erp.Repository.Implementation;
 using Erp.Repository.Implementation.Account;
@@ -20,6 +21,7 @@ using Erp.Services.Interfaces.Master;
 using Erp.Services.Interfaces.Production;
 using Erp.Services.Interfaces.Purchase;
 using Erp.Services.Interfaces.Reports;
+using Erp.API.Services;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
@@ -120,6 +122,9 @@ builder.Services.AddCors(options =>
     });
 });
 
+builder.Services.AddDataProtection().SetApplicationName("GarmentPrintingERP");
+builder.Services.AddTransient<IConfiguredEmailSender, ConfiguredEmailSender>();
+
 // ✅ Services and Repositories Middleware
 // Add services to the container.
 builder.Services.AddTransient<IAccountService,AccountService>();
@@ -165,6 +170,7 @@ builder.Services.AddTransient<IOutwardService, OutwardService>();
 builder.Services.AddTransient<IInvoiceService, InvoiceService>();
 builder.Services.AddTransient<IPaymentService, PaymentService>();
 builder.Services.AddTransient<IPurchaseService, PurchaseService>();
+builder.Services.AddTransient<IPurchasePdfService, PurchasePdfService>();
 builder.Services.AddTransient<IOpeningStockService, OpeningStockService>();
 builder.Services.AddTransient<IPurchaseReceiptService, PurchaseReceiptService>();
 builder.Services.AddTransient<IInternalMemoService, InternalMemoService>();

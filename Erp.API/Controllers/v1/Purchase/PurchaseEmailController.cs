@@ -1,0 +1,118 @@
+using System.ComponentModel.DataAnnotations;
+using System.Text.RegularExpressions;
+using Erp.API.Services;
+using Erp.Domain.Model;
+using Erp.Repository.Data;
+using Erp.Services.Interfaces.Purchase;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
+
+namespace Erp.API.Controllers.v1.Purchase
+{
+    [Route("api/v1/purchase/Purchase")]
+    [ApiController]
+    [Authorize]
+    public class PurchaseEmailController(
+        AppDBContext db,
+        IPurchaseService purchaseService,
+        IPurchasePdfService pdfService,
+        IConfiguredEmailSender emailSender,
+        ILogger<PurchaseEmailController> logger) : ControllerBase
+    {
+        [HttpPost("{purchaseId:guid}/email")]
+        public async Task<IActionResult> Send(Guid purchaseId, [FromBody] PurchaseEmailRequest request)
+        {
+            var validation = ValidateRequest(request);
+            if (validation != null)
+                return BadRequest(ApiResponse<string>.ErrorResponse(null, validation));
+
+            try
+            {
+                var purchase = await purchaseService.GetPurchase(purchaseId);
+                var master = purchase?.Purchase_Master;
+                if (purchase == null || master == null)
+                    return NotFound(ApiResponse<string>.ErrorResponse(null, "Purchase not found."));
+                if (!master.IsApproved)
+                    return Conflict(ApiResponse<string>.ErrorResponse(null, "Purchase approval is required before emailing the printout."));
+
+                var company = await db.Company.AsNoTracking()
+                    .FirstOrDefaultAsync(item => item.Company_Id == master.Company_Id);
+                if (company == null)
+                    return Conflict(ApiResponse<string>.ErrorResponse(null, "The purchase company is unavailable."));
+                var supplier = await db.Supplier.AsNoTracking()
+                    .FirstOrDefaultAsync(item => item.Supplier_Id == master.Supplier_Id);
+                var pdf = pdfService.GeneratePdf(purchase, company, supplier);
+                var fileName = $"{SafeFileName(master.Purchase_No)}.pdf";
+                await emailSender.SendAsync(
+                    company.Id,
+                    request.ToEmail.Trim(),
+                    ParseCc(request.Cc),
+                    request.Subject.Trim(),
+                    request.Body.Trim(),
+                    pdf,
+                    fileName);
+
+                return Ok(ApiResponse<object>.SuccessResponse(
+                    new { fileName },
+                    $"Purchase document sent to {request.ToEmail.Trim()}."));
+            }
+            catch (EmailAccountConfigurationException ex)
+            {
+                return StatusCode(503, ApiResponse<string>.ErrorResponse(null, ex.Message));
+            }
+            catch (EmailDeliveryException ex)
+            {
+                logger.LogError(ex, "SMTP delivery failed for purchase {PurchaseId}.", purchaseId);
+                return StatusCode(502, ApiResponse<string>.ErrorResponse(null, "Email delivery failed. Check the outgoing email configuration."));
+            }
+            catch (Exception ex)
+            {
+                logger.LogError(ex, "Unable to deliver email for purchase {PurchaseId}.", purchaseId);
+                return StatusCode(500, ApiResponse<string>.ErrorResponse(null, "Unable to send the purchase email."));
+            }
+        }
+
+        private static string? ValidateRequest(PurchaseEmailRequest request)
+        {
+            if (!new EmailAddressAttribute().IsValid(request.ToEmail))
+                return "Enter a valid recipient email address.";
+            if (string.IsNullOrWhiteSpace(request.Subject))
+                return "Email subject is required.";
+            if (string.IsNullOrWhiteSpace(request.Body))
+                return "Email message is required.";
+            var cc = ParseCc(request.Cc);
+            if (cc.Count > 10 || cc.Any(address => !new EmailAddressAttribute().IsValid(address)))
+                return "Enter up to 10 valid CC email addresses separated by commas.";
+            return null;
+        }
+
+        private static List<string> ParseCc(string? value) =>
+            string.IsNullOrWhiteSpace(value)
+                ? new List<string>()
+                : value.Split(new[] { ',', ';' }, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                    .Distinct(StringComparer.OrdinalIgnoreCase)
+                    .ToList();
+
+        private static string SafeFileName(string purchaseNumber)
+        {
+            var name = Regex.Replace(purchaseNumber, @"[^\w.-]", "_");
+            return string.IsNullOrWhiteSpace(name) ? "Purchase-Order" : name;
+        }
+    }
+
+    public class PurchaseEmailRequest
+    {
+        [Required, EmailAddress, StringLength(250)]
+        public string ToEmail { get; set; } = string.Empty;
+
+        [StringLength(2500)]
+        public string? Cc { get; set; }
+
+        [Required, StringLength(200)]
+        public string Subject { get; set; } = string.Empty;
+
+        [Required, StringLength(8000)]
+        public string Body { get; set; } = string.Empty;
+    }
+}
