@@ -27,6 +27,7 @@ namespace Erp.Repository.Data
         public DbSet<ApplicationMenus> ApplicationMenus { get; set; }
         public DbSet<EmailSetup> EmailSetup { get; set; }
         public DbSet<EmailSettings> EmailSettings { get; set; }
+        public DbSet<EmailLog> EmailLogs { get; set; }
         public DbSet<VerifyCode> VerifyCode { get; set; }
 
         #region Masters

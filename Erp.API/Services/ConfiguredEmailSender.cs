@@ -23,10 +23,17 @@ public sealed class EmailDeliveryException(string message, Exception innerExcept
 {
 }
 
+public sealed class EmailLogException(string message, Exception innerException)
+    : Exception(message, innerException)
+{
+}
+
+public sealed record EmailDocumentReference(int CompanyId, string DocumentType, Guid DocumentId, string DocumentNumber, string CreatedBy);
+
 public interface IConfiguredEmailSender
 {
     Task SendAsync(
-        int companyId,
+        EmailDocumentReference document,
         string toEmail,
         IReadOnlyCollection<string> ccEmails,
         string subject,
@@ -37,13 +44,14 @@ public interface IConfiguredEmailSender
 
 public sealed class ConfiguredEmailSender(
     AppDBContext db,
-    IDataProtectionProvider protectionProvider) : IConfiguredEmailSender
+    IDataProtectionProvider protectionProvider,
+    ILogger<ConfiguredEmailSender> logger) : IConfiguredEmailSender
 {
     private readonly IDataProtector _protector =
         protectionProvider.CreateProtector(EmailSettingsProtection.Purpose);
 
     public async Task SendAsync(
-        int companyId,
+        EmailDocumentReference document,
         string toEmail,
         IReadOnlyCollection<string> ccEmails,
         string subject,
@@ -52,7 +60,7 @@ public sealed class ConfiguredEmailSender(
         string fileName)
     {
         var accounts = await db.EmailSettings.AsNoTracking()
-            .Where(settings => settings.Company_Id == companyId
+            .Where(settings => settings.Company_Id == document.CompanyId
                 && settings.IsActive
                 && settings.DeletedAt == null
                 && settings.EnableOutgoingEmail)
@@ -70,6 +78,77 @@ public sealed class ConfiguredEmailSender(
                     ? "Configure an active outgoing email account in Email Configuration."
                     : "Set one active outgoing email account as the default in Email Configuration.");
 
+        var log = new EmailLog
+        {
+            Email_Id = Guid.NewGuid(),
+            Company_Id = document.CompanyId,
+            Document_Type = document.DocumentType,
+            Document_Id = document.DocumentId,
+            Document_Number = document.DocumentNumber,
+            From_Email = account.From_Email,
+            To_Email = toEmail,
+            CC_Email = ccEmails.Count == 0 ? null : string.Join(",", ccEmails),
+            Subject = subject,
+            Email_Body = body,
+            IsBodyHtml = false,
+            Attachment_Name = fileName,
+            Email_Status = "Pending",
+            CreatedBy = document.CreatedBy,
+            CreatedAt = DateTime.UtcNow
+        };
+        db.EmailLogs.Add(log);
+        try
+        {
+            await db.SaveChangesAsync();
+        }
+        catch (Exception ex)
+        {
+            logger.LogError(ex, "Unable to create email log for {DocumentType} {DocumentId}.",
+                document.DocumentType, document.DocumentId);
+            throw new EmailLogException("Unable to save the email log. The email was not sent.", ex);
+        }
+
+        try
+        {
+            await DeliverAsync(account, toEmail, ccEmails, subject, body, pdf, fileName);
+        }
+        catch (Exception ex)
+        {
+            log.Email_Status = "Failed";
+            log.Error_Message = ex is EmailAccountConfigurationException ? ex.Message : "Email delivery could not be confirmed.";
+            log.UpdatedBy = document.CreatedBy;
+            log.UpdatedAt = DateTime.UtcNow;
+            try
+            {
+                await db.SaveChangesAsync();
+            }
+            catch (Exception logError)
+            {
+                logger.LogError(logError, "Unable to update failed email log {EmailId}; delivery also failed: {ErrorType}.",
+                    log.Email_Id, ex.GetType().Name);
+                throw new EmailLogException("Email delivery and email log update failed. Check the email log before retrying.", logError);
+            }
+            throw;
+        }
+
+        log.Email_Status = "Sent";
+        log.SentAt = DateTime.UtcNow;
+        log.UpdatedBy = document.CreatedBy;
+        log.UpdatedAt = log.SentAt;
+        try
+        {
+            await db.SaveChangesAsync();
+        }
+        catch (Exception ex)
+        {
+            logger.LogError(ex, "Email {EmailId} was accepted by SMTP but its log could not be updated.", log.Email_Id);
+            throw new EmailLogException("Email was accepted by the mail server, but its log could not be updated. Do not send it again.", ex);
+        }
+    }
+
+    private async Task DeliverAsync(EmailSettings account, string toEmail, IReadOnlyCollection<string> ccEmails,
+        string subject, string body, byte[] pdf, string fileName)
+    {
         string password;
         try
         {
@@ -116,8 +195,6 @@ public sealed class ConfiguredEmailSender(
                 password);
 
             await smtp.SendAsync(message);
-
-            await smtp.DisconnectAsync(true);
         }
         catch (Exception ex)
         {
@@ -126,8 +203,15 @@ public sealed class ConfiguredEmailSender(
                 ex);
         }
 
+        try
+        {
+            await smtp.DisconnectAsync(true);
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "SMTP disconnect failed after the message was accepted.");
+        }
     }
-
 
     private static SecureSocketOptions GetSecureSocketOptions(
         string? encryption,

@@ -26,6 +26,10 @@ namespace Erp.API.Controllers.v1.Purchase
             var validation = ValidateRequest(request);
             if (validation != null)
                 return BadRequest(ApiResponse<string>.ErrorResponse(null, validation));
+            var userName = User.Identity?.Name;
+            if (string.IsNullOrWhiteSpace(userName)) return Unauthorized();
+            if (userName.Length > 100)
+                return BadRequest(ApiResponse<string>.ErrorResponse(null, "The user name exceeds the email log limit."));
 
             try
             {
@@ -51,7 +55,7 @@ namespace Erp.API.Controllers.v1.Purchase
                 var pdf = pdfService.GeneratePdf(purchase, company, supplier, items, units);
                 var fileName = $"{SafeFileName(master.Purchase_No)}.pdf";
                 await emailSender.SendAsync(
-                    company.Id,
+                    new EmailDocumentReference(company.Id, "Purchase Order", master.Purchase_Id, master.Purchase_No, userName),
                     request.ToEmail.Trim(),
                     ParseCc(request.Cc),
                     request.Subject.Trim(),
@@ -70,7 +74,12 @@ namespace Erp.API.Controllers.v1.Purchase
             catch (EmailDeliveryException ex)
             {
                 logger.LogError(ex, "SMTP delivery failed for purchase {PurchaseId}.", purchaseId);
-                return StatusCode(502, ApiResponse<string>.ErrorResponse(null, "Email delivery failed. Check the outgoing email configuration."));
+                return StatusCode(502, ApiResponse<string>.ErrorResponse(null, "Email delivery could not be confirmed. Check the email log and mail server before retrying."));
+            }
+            catch (EmailLogException ex)
+            {
+                logger.LogError(ex, "Unable to update the email log for purchase {PurchaseId}.", purchaseId);
+                return StatusCode(500, ApiResponse<string>.ErrorResponse(null, ex.Message));
             }
             catch (Exception ex)
             {
@@ -90,6 +99,8 @@ namespace Erp.API.Controllers.v1.Purchase
             var cc = ParseCc(request.Cc);
             if (cc.Count > 10 || cc.Any(address => !new EmailAddressAttribute().IsValid(address)))
                 return "Enter up to 10 valid CC email addresses separated by commas.";
+            if (string.Join(",", cc).Length > 250)
+                return "CC email addresses cannot exceed 250 characters in total.";
             return null;
         }
 

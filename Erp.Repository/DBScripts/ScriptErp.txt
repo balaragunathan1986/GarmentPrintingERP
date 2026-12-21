@@ -2449,3 +2449,94 @@ BEGIN
     );
 END;
 GO
+
+
+
+
+IF NOT EXISTS
+(
+    SELECT 1
+    FROM sys.objects
+    WHERE name = 'Email_Log'
+      AND type = 'U'
+)
+BEGIN
+
+    CREATE TABLE [dbo].[Email_Log]
+    (
+        -- Primary Key
+        [Id] INT IDENTITY(1,1) NOT NULL,
+
+        -- Business Identifier
+        [Email_Id] UNIQUEIDENTIFIER NOT NULL,
+
+        -- Company
+        [Company_Id] INT NOT NULL,
+
+        -- Document Reference
+        [Document_Type] NVARCHAR(30) NOT NULL,
+        [Document_Id] UNIQUEIDENTIFIER NOT NULL,
+        [Document_Number] NVARCHAR(30) NOT NULL,
+
+        -- Email Details
+        [From_Email] NVARCHAR(250) NOT NULL,
+        [To_Email] NVARCHAR(250) NOT NULL,
+        [CC_Email] NVARCHAR(250) NULL,
+        [BCC_Email] NVARCHAR(250) NULL,
+
+        [Subject] NVARCHAR(250) NOT NULL,
+        [Email_Body] NVARCHAR(MAX) NULL,
+        [IsBodyHtml] BIT NOT NULL DEFAULT 0,
+
+        -- Attachment Details
+        [Attachment_Name] NVARCHAR(500) NULL,
+
+        -- Email Status
+        [Email_Status] NVARCHAR(20) NOT NULL
+            DEFAULT 'Pending',
+
+        [SentAt] DATETIME2 NULL,
+        [Error_Message] NVARCHAR(1000) NULL,
+
+        -- Retry Information
+        [Retry_Count] INT NOT NULL DEFAULT 0,
+
+        -- Audit Fields
+        [CreatedBy] NVARCHAR(100) NOT NULL,
+        [CreatedAt] DATETIME2 NOT NULL DEFAULT GETDATE(),
+
+        [UpdatedBy] NVARCHAR(100) NULL,
+        [UpdatedAt] DATETIME2 NULL,
+
+        -- Primary Key
+        CONSTRAINT [PK_Email_Log]
+            PRIMARY KEY CLUSTERED ([Id]),
+
+        -- Business ID
+        CONSTRAINT [UQ_Email_Log_Email_Id]
+            UNIQUE ([Email_Id]),
+
+        -- Company FK
+        CONSTRAINT [FK_Email_Log_Company]
+            FOREIGN KEY ([Company_Id])
+            REFERENCES [dbo].[Company]([Id]),
+
+        -- Status Validation
+        CONSTRAINT [CK_Email_Log_Email_Status]
+            CHECK ([Email_Status] IN
+            ('Pending', 'Sent', 'Failed'))
+    );
+
+END;
+GO
+
+-- Document-wise Email History Index
+CREATE INDEX [IX_Email_Log_Document]
+ON [dbo].[Email_Log]
+(
+    [Company_Id],
+    [Document_Type],
+    [Document_Id],
+    [CreatedAt] DESC
+);
+GO
