@@ -70,7 +70,15 @@ namespace Erp.Repository.Implementation.Purchase
                     Net_Amount = purchase.Net_Amount,
                     IsApproved = purchase.IsApproved,
                     IsClosed = purchase.IsClosed,
-                    IsCancelled = purchase.IsCancelled
+                    IsCancelled = purchase.IsCancelled,
+                    EmailStatus = _dbContext.EmailLogs.AsNoTracking()
+                        .Where(log => log.Company_Id == company.Id
+                            && log.Document_Type == "Purchase Order"
+                            && log.Document_Id == purchase.Purchase_Id)
+                        .OrderByDescending(log => log.CreatedAt)
+                        .ThenByDescending(log => log.Id)
+                        .Select(log => log.Email_Status)
+                        .FirstOrDefault()
                 };
 
             return await query.ToListAsync();

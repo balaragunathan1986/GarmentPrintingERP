@@ -129,5 +129,6 @@ namespace Erp.Domain.DTO.ProductionAndLogistics.Purchase
         public bool IsApproved { get; set; }
         public bool IsClosed { get; set; }
         public bool IsCancelled { get; set; }
+        public string? EmailStatus { get; set; }
     }
 }
