@@ -147,7 +147,15 @@ namespace Erp.Repository.Implementation.Account
             await _dbcontext.SaveChangesAsync();
 
             return GenerateJwtToken(usermodel.User_Name);
+        }
 
+        public async Task<string?> RenewToken(string username)
+        {
+            var user = await _dbcontext.Users.FirstOrDefaultAsync(x => x.User_Name == username);
+            if (user == null || user.IsDeleted == true || user.IsLocked == true)
+                return null;
+
+            return GenerateJwtToken(user.User_Name);
         }
         public async Task<UserDTO> UpdateUser(UserDTO user)
         {
@@ -339,7 +347,7 @@ namespace Erp.Repository.Implementation.Account
                 issuer: _configuration["Jwt:Issuer"],
                 audience: _configuration["Jwt:Audience"],
                 claims: new List<Claim> { new Claim(ClaimTypes.Name, username) },
-                expires: DateTime.Now.AddMinutes(10),
+                expires: DateTime.UtcNow.AddMinutes(20),
                 signingCredentials: signinCredentials
             );
             return new JwtSecurityTokenHandler().WriteToken(tokeOptions);

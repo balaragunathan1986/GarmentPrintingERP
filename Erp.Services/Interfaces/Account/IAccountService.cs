@@ -11,6 +11,7 @@ namespace Erp.Services.Interfaces.Account
     public interface IAccountService
     {
         Task<object> login(UserModel userModel);
+        Task<string?> RenewToken(string username);
         Task<string> register(UserDTO userModel);
         Task<UserDTO> updateUser(UserDTO user);
         Task<List<UserDTO>> GetUsers();

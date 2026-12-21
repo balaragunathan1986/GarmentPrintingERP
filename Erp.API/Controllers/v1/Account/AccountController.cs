@@ -84,10 +84,21 @@ namespace Erp.API.Controllers.v1.Account
                 var token = await _accountService.register(user);
                 return Ok(new AuthenticationResponse { Token = token });
             }
+
             catch (Exception e)
             {
                 return BadRequest(e);
             }
+        }
+
+        [HttpPost("renew-session")]
+        [Authorize]
+        public async Task<IActionResult> RenewSession()
+        {
+            var username = User.Identity?.Name;
+            if (string.IsNullOrWhiteSpace(username)) return Unauthorized();
+            var token = await _accountService.RenewToken(username);
+            return token == null ? Unauthorized() : Ok(new { token });
         }
 
         [HttpGet("users")]

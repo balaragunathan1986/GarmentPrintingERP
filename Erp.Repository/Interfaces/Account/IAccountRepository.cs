@@ -11,6 +11,7 @@ namespace Erp.Repository.Interfaces.Account
     public interface IAccountRepository
     {
         Task<object> login(UserModel usermodel);
+        Task<string?> RenewToken(string username);
         Task<string> register(UserDTO usermodel);
         Task<UserDTO> UpdateUser(UserDTO user);
         Task<List<UserDTO>> GetUsers();

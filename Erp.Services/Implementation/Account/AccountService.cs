@@ -26,6 +26,10 @@ namespace Erp.Services.Implementation.Account
             return await _accountRepository.login(userModel);
 
         }
+        public Task<string?> RenewToken(string username)
+        {
+            return _accountRepository.RenewToken(username);
+        }
         public async Task<string> register(UserDTO userModel)
         {
             return await _accountRepository.register(userModel);
