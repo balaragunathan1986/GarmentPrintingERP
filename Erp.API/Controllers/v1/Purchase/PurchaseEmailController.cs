@@ -20,6 +20,53 @@ namespace Erp.API.Controllers.v1.Purchase
         IConfiguredEmailSender emailSender,
         ILogger<PurchaseEmailController> logger) : ControllerBase
     {
+        [HttpGet("{purchaseId:guid}/email/history")]
+        public async Task<IActionResult> History(Guid purchaseId)
+        {
+            try
+            {
+                var companyId = await (
+                    from purchase in db.PurchaseMaster.AsNoTracking()
+                    join company in db.Company.AsNoTracking() on purchase.Company_Id equals company.Company_Id
+                    where purchase.Purchase_Id == purchaseId && purchase.DeletedAt == null
+                    select (int?)company.Id
+                ).FirstOrDefaultAsync();
+                if (!companyId.HasValue)
+                    return NotFound(ApiResponse<string>.ErrorResponse(null, "Purchase not found."));
+
+                var history = await db.EmailLogs.AsNoTracking()
+                    .Where(log => log.Company_Id == companyId.Value
+                        && log.Document_Type == "Purchase Order" && log.Document_Id == purchaseId)
+                    .OrderByDescending(log => log.CreatedAt)
+                    .ThenByDescending(log => log.Id)
+                    .Select(log => new {
+                        toEmail = log.To_Email,
+                        cc = log.CC_Email,
+                        subject = log.Subject,
+                        attachmentName = log.Attachment_Name,
+                        status = log.Email_Status,
+                        sentAt = log.SentAt,
+                        createdAt = log.CreatedAt
+                    })
+                    .ToListAsync();
+                var result = history.Select(log => new {
+                    log.toEmail,
+                    log.cc,
+                    log.subject,
+                    log.attachmentName,
+                    log.status,
+                    sentAt = log.sentAt.HasValue ? DateTime.SpecifyKind(log.sentAt.Value, DateTimeKind.Utc) : (DateTime?)null,
+                    createdAt = DateTime.SpecifyKind(log.createdAt, DateTimeKind.Utc)
+                });
+                return Ok(ApiResponse<object>.SuccessResponse(result, "Email history fetched successfully."));
+            }
+            catch (Exception ex)
+            {
+                logger.LogError(ex, "Unable to load email history for purchase {PurchaseId}.", purchaseId);
+                return StatusCode(500, ApiResponse<string>.ErrorResponse(null, "Unable to load purchase email history."));
+            }
+        }
+
         [HttpPost("{purchaseId:guid}/email")]
         public async Task<IActionResult> Send(Guid purchaseId, [FromBody] PurchaseEmailRequest request)
         {
