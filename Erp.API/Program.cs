@@ -168,6 +168,7 @@ builder.Services.AddTransient<IJobOrderService, JobOrderService>();
 builder.Services.AddTransient<IInwardService, InwardService>();
 builder.Services.AddTransient<IOutwardService, OutwardService>();
 builder.Services.AddTransient<OutwardPdfService>();
+builder.Services.AddTransient<InvoicePdfService>();
 builder.Services.AddTransient<IInvoiceService, InvoiceService>();
 builder.Services.AddTransient<IPaymentService, PaymentService>();
 builder.Services.AddTransient<IPurchaseService, PurchaseService>();

@@ -146,5 +146,6 @@ namespace Erp.Domain.DTO.ProductionAndLogistics
         public string Invoice_Source { get; set; } = "Manual";
         public string? InvoiceType { get; set; }
         public Guid? Quotation_Id { get; set; }
+        public string? EmailStatus { get; set; }
     }
 }

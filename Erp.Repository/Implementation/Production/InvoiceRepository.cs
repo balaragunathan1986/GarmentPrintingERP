@@ -56,7 +56,12 @@ namespace Erp.Repository.Implementation.Production
                     ApprovalStatus = invoice.ApprovalStatus,
                     Invoice_Source = invoice.Invoice_Source,
                     InvoiceType = invoice.InvoiceType,
-                    Quotation_Id = invoice.Quotation_Id
+                    Quotation_Id = invoice.Quotation_Id,
+                    EmailStatus = _dbContext.EmailLogs.AsNoTracking()
+                        .Where(log => log.Document_Type == "Invoice" && log.Document_Id == invoice.Invoice_Id
+                            && (!invoice.Company_Id.HasValue || log.Company_Id == invoice.Company_Id.Value))
+                        .OrderByDescending(log => log.CreatedAt).ThenByDescending(log => log.Id)
+                        .Select(log => log.Email_Status).FirstOrDefault()
                 };
 
             return await query.ToListAsync();

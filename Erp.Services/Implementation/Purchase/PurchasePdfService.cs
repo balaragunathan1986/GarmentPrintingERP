@@ -419,7 +419,7 @@ namespace Erp.Services.Implementation.Purchase
             string.Join(separator, values.Where(value => !string.IsNullOrWhiteSpace(value)));
         private static string WithLabel(string label, string? value) => string.IsNullOrWhiteSpace(value) ? "" : label + value;
 
-        private static string AmountInWords(decimal value)
+        internal static string AmountInWords(decimal value)
         {
             var totalPaise = decimal.ToInt64(decimal.Round(Math.Abs(value) * 100, 0, MidpointRounding.AwayFromZero));
             var rupees = totalPaise / 100;
