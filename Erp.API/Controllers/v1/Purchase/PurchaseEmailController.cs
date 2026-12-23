@@ -34,30 +34,7 @@ namespace Erp.API.Controllers.v1.Purchase
                 if (!companyId.HasValue)
                     return NotFound(ApiResponse<string>.ErrorResponse(null, "Purchase not found."));
 
-                var history = await db.EmailLogs.AsNoTracking()
-                    .Where(log => log.Company_Id == companyId.Value
-                        && log.Document_Type == "Purchase Order" && log.Document_Id == purchaseId)
-                    .OrderByDescending(log => log.CreatedAt)
-                    .ThenByDescending(log => log.Id)
-                    .Select(log => new {
-                        toEmail = log.To_Email,
-                        cc = log.CC_Email,
-                        subject = log.Subject,
-                        attachmentName = log.Attachment_Name,
-                        status = log.Email_Status,
-                        sentAt = log.SentAt,
-                        createdAt = log.CreatedAt
-                    })
-                    .ToListAsync();
-                var result = history.Select(log => new {
-                    log.toEmail,
-                    log.cc,
-                    log.subject,
-                    log.attachmentName,
-                    log.status,
-                    sentAt = log.sentAt.HasValue ? DateTime.SpecifyKind(log.sentAt.Value, DateTimeKind.Utc) : (DateTime?)null,
-                    createdAt = DateTime.SpecifyKind(log.createdAt, DateTimeKind.Utc)
-                });
+                var result = await DocumentEmailSupport.GetHistory(db, companyId.Value, "Purchase Order", purchaseId);
                 return Ok(ApiResponse<object>.SuccessResponse(result, "Email history fetched successfully."));
             }
             catch (Exception ex)
@@ -70,7 +47,7 @@ namespace Erp.API.Controllers.v1.Purchase
         [HttpPost("{purchaseId:guid}/email")]
         public async Task<IActionResult> Send(Guid purchaseId, [FromBody] PurchaseEmailRequest request)
         {
-            var validation = ValidateRequest(request);
+            var validation = DocumentEmailSupport.ValidateRequest(request);
             if (validation != null)
                 return BadRequest(ApiResponse<string>.ErrorResponse(null, validation));
             var userName = User.Identity?.Name;
@@ -100,11 +77,11 @@ namespace Erp.API.Controllers.v1.Purchase
                     .Select(id => id!.Value).Distinct().ToArray();
                 var units = await db.Uom.AsNoTracking().Where(unit => unitIds.Contains(unit.Uom_Id)).ToListAsync();
                 var pdf = pdfService.GeneratePdf(purchase, company, supplier, items, units);
-                var fileName = $"{SafeFileName(master.Purchase_No)}.pdf";
+                var fileName = $"{DocumentEmailSupport.SafeFileName(master.Purchase_No)}.pdf";
                 await emailSender.SendAsync(
                     new EmailDocumentReference(company.Id, "Purchase Order", master.Purchase_Id, master.Purchase_No, userName),
                     request.ToEmail.Trim(),
-                    ParseCc(request.Cc),
+                    DocumentEmailSupport.ParseCc(request.Cc),
                     request.Subject.Trim(),
                     request.Body.Trim(),
                     pdf,
@@ -135,7 +112,28 @@ namespace Erp.API.Controllers.v1.Purchase
             }
         }
 
-        private static string? ValidateRequest(PurchaseEmailRequest request)
+    }
+
+    internal static class DocumentEmailSupport
+    {
+        internal static async Task<object> GetHistory(AppDBContext db, int companyId, string documentType, Guid documentId)
+        {
+            var history = await db.EmailLogs.AsNoTracking()
+                .Where(log => log.Company_Id == companyId && log.Document_Type == documentType && log.Document_Id == documentId)
+                .OrderByDescending(log => log.CreatedAt).ThenByDescending(log => log.Id)
+                .Select(log => new {
+                    toEmail = log.To_Email, cc = log.CC_Email, subject = log.Subject,
+                    attachmentName = log.Attachment_Name, status = log.Email_Status,
+                    sentAt = log.SentAt, createdAt = log.CreatedAt
+                }).ToListAsync();
+            return history.Select(log => new {
+                log.toEmail, log.cc, log.subject, log.attachmentName, log.status,
+                sentAt = log.sentAt.HasValue ? DateTime.SpecifyKind(log.sentAt.Value, DateTimeKind.Utc) : (DateTime?)null,
+                createdAt = DateTime.SpecifyKind(log.createdAt, DateTimeKind.Utc)
+            }).ToArray();
+        }
+
+        internal static string? ValidateRequest(PurchaseEmailRequest request)
         {
             if (!new EmailAddressAttribute().IsValid(request.ToEmail))
                 return "Enter a valid recipient email address.";
@@ -151,17 +149,17 @@ namespace Erp.API.Controllers.v1.Purchase
             return null;
         }
 
-        private static List<string> ParseCc(string? value) =>
+        internal static List<string> ParseCc(string? value) =>
             string.IsNullOrWhiteSpace(value)
                 ? new List<string>()
                 : value.Split(new[] { ',', ';' }, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
                     .Distinct(StringComparer.OrdinalIgnoreCase)
                     .ToList();
 
-        private static string SafeFileName(string purchaseNumber)
+        internal static string SafeFileName(string purchaseNumber, string fallback = "Purchase-Order")
         {
             var name = Regex.Replace(purchaseNumber, @"[^\w.-]", "_");
-            return string.IsNullOrWhiteSpace(name) ? "Purchase-Order" : name;
+            return string.IsNullOrWhiteSpace(name) ? fallback : name;
         }
     }
 

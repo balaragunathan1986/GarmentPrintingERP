@@ -28,6 +28,7 @@ namespace Erp.Domain.DTO.ProductionAndLogistics.Purchase
         [MaxLength(20)] public string PurchaseInvoice_Source { get; set; } = "Receipt";
         [NotMapped] public string? SupplierName { get; set; }
         [NotMapped] public string? CompanyName { get; set; }
+        [NotMapped] public string? EmailStatus { get; set; }
         public string? supp_inv_no { get; set; }
         public DateTime? supp_inv_date { get; set; }
         public string? ref_no { get; set; }

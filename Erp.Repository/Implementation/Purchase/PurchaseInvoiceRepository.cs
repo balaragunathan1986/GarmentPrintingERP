@@ -23,7 +23,12 @@ namespace Erp.Repository.Implementation.Purchase
                  Supplier_ID = invoice.Supplier_ID, SupplierName = supplier.Supplier_Name,
                  Company_Id = invoice.Company_Id, CompanyName = company == null ? null : company.Company_Name,
                  SubTotal = invoice.SubTotal, AddLessTotal = invoice.AddLessTotal, NetAmount = invoice.NetAmount,
-                 Remarks = invoice.Remarks, ApprovalStatus = invoice.ApprovalStatus, PurchaseInvoice_Source = invoice.PurchaseInvoice_Source
+                 Remarks = invoice.Remarks, ApprovalStatus = invoice.ApprovalStatus, PurchaseInvoice_Source = invoice.PurchaseInvoice_Source,
+                 EmailStatus = db.EmailLogs.AsNoTracking()
+                     .Where(log => log.Company_Id == invoice.Company_Id && log.Document_Type == "Purchase Invoice"
+                         && log.Document_Id == invoice.PurchaseInvoice_Id)
+                     .OrderByDescending(log => log.CreatedAt).ThenByDescending(log => log.Id)
+                     .Select(log => log.Email_Status).FirstOrDefault()
              }).ToListAsync();
 
         public async Task<PurchaseInvoiceViewModel?> Get(Guid id)

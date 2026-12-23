@@ -54,6 +54,119 @@ namespace Erp.Services.Implementation.Purchase
             return stream.ToArray();
         }
 
+        public byte[] GenerateInvoicePdf(PurchaseInvoiceViewModel invoice, CompanyDTO company, SupplierDTO? supplier,
+            IReadOnlyCollection<ItemDTO> items, IReadOnlyCollection<UomDTO> units, IReadOnlyCollection<ChargeDTO> charges,
+            IReadOnlyDictionary<Guid, string> receiptReferences)
+        {
+            var master = invoice.Master ?? throw new ArgumentException("Purchase invoice master is required.", nameof(invoice));
+            var itemMap = items.ToDictionary(item => item.Item_Id);
+            var unitMap = units.ToDictionary(unit => unit.Uom_Id);
+            var chargeMap = charges.ToDictionary(charge => charge.Charge_Id);
+            var document = new Document();
+            document.Info.Title = $"Purchase Invoice {master.PurchaseInvoiceNo}";
+            var normal = document.Styles["Normal"] ?? throw new InvalidOperationException("The default PDF style is missing.");
+            normal.Font.Name = "Noto Sans";
+            normal.Font.Size = Unit.FromPoint(8);
+            normal.Font.Color = BorderColor;
+            var section = document.AddSection();
+            section.PageSetup.PageFormat = PageFormat.A4;
+            section.PageSetup.TopMargin = Unit.FromCentimeter(2.1);
+            section.PageSetup.BottomMargin = Unit.FromCentimeter(1.6);
+            section.PageSetup.LeftMargin = Unit.FromCentimeter(1.6);
+            section.PageSetup.RightMargin = Unit.FromCentimeter(1.6);
+
+            var heading = NewTable(section, Width / 2, Width / 2);
+            var top = heading.AddRow();
+            top.Cells[0].AddParagraph(WithLabel("GSTIN : ", company.Gst_Number));
+            AddRight(top.Cells[1], "Email Copy");
+            var headingRow = heading.AddRow();
+            headingRow.Cells[0].MergeRight = 1;
+            var title = headingRow.Cells[0].AddParagraph("PURCHASE INVOICE");
+            title.Format.Alignment = ParagraphAlignment.Center;
+            title.Format.Font.Bold = true;
+            var companyTitle = headingRow.Cells[0].AddParagraph(company.Company_Name ?? "Company");
+            companyTitle.Format.Alignment = ParagraphAlignment.Center;
+            companyTitle.Format.Font.Size = Unit.FromPoint(14);
+            companyTitle.Format.Font.Bold = true;
+            AddCentered(headingRow.Cells[0], JoinNonEmpty(", ", company.Address1, company.Address2, company.City, company.Company_State));
+            AddCentered(headingRow.Cells[0], JoinNonEmpty("   ", WithLabel("Tel : ", company.Phone_Number), WithLabel("email : ", company.Email)));
+
+            var info = NewTable(section, 9.7, 8.1).AddRow();
+            info.Cells[0].AddParagraph("Supplier Details :").Format.Font.Bold = true;
+            info.Cells[0].AddParagraph(supplier?.Supplier_Name ?? master.Supplier_ID.ToString()).Format.Font.Bold = true;
+            foreach (var line in new[] { supplier?.Address1, supplier?.Address2, JoinNonEmpty(", ", supplier?.City, supplier?.Supplier_State) }
+                .Where(value => !string.IsNullOrWhiteSpace(value))) info.Cells[0].AddParagraph(line!);
+            if (!string.IsNullOrWhiteSpace(supplier?.Gst_Number))
+                info.Cells[0].AddParagraph($"GSTIN / UIN : {supplier.Gst_Number}");
+            AddKeyValue(info.Cells[1], "Invoice No.", master.PurchaseInvoiceNo);
+            AddKeyValue(info.Cells[1], "Dated", master.PurchaseInvoiceDate.ToString("dd-MM-yyyy"));
+            AddKeyValue(info.Cells[1], "Supplier Inv. No.", master.supp_inv_no ?? "—");
+            AddKeyValue(info.Cells[1], "Supplier Inv. Date", master.supp_inv_date?.ToString("dd-MM-yyyy") ?? "—");
+            AddKeyValue(info.Cells[1], "Reference No.", master.ref_no ?? "—");
+
+            var table = NewTable(section, 1.068, 6.764, 2.136, 1.78, 1.424, 2.136, 2.492);
+            table.TopPadding = Unit.FromPoint(3);
+            table.BottomPadding = Unit.FromPoint(3);
+            var header = table.AddRow();
+            header.HeadingFormat = true;
+            header.Shading.Color = HeaderColor;
+            header.Format.Font.Bold = true;
+            var labels = new[] { "S.N.", "DESCRIPTION OF GOODS", "HSN/SAC CODE", "QTY.", "UNIT", "PRICE", "AMOUNT (₹)" };
+            for (var i = 0; i < labels.Length; i++) header.Cells[i].AddParagraph(labels[i]);
+            for (var i = 0; i < invoice.Details.Count; i++)
+            {
+                var detail = invoice.Details[i];
+                itemMap.TryGetValue(detail.Item_ID, out var item);
+                var row = table.AddRow();
+                row.Cells[0].AddParagraph((i + 1).ToString(India));
+                row.Cells[1].AddParagraph(item?.Item_Name ?? detail.Item_ID.ToString()).Format.Font.Bold = true;
+                if (detail.PurchaseReceipt_Detail_Id.HasValue && receiptReferences.TryGetValue(detail.PurchaseReceipt_Detail_Id.Value, out var reference))
+                    row.Cells[1].AddParagraph(reference);
+                if (!string.IsNullOrWhiteSpace(detail.Remarks)) row.Cells[1].AddParagraph(detail.Remarks);
+                row.Cells[2].AddParagraph(item?.Hsn_Code ?? "");
+                AddRight(row.Cells[3], detail.InvoiceQty.ToString("#,##0.###", India));
+                if (unitMap.TryGetValue(detail.Uom_ID, out var unit))
+                    row.Cells[4].AddParagraph(unit.Uom ?? unit.Abbrevation ?? "");
+                AddRight(row.Cells[5], Amount(detail.Rate));
+                AddRight(row.Cells[6], Amount(detail.Amount));
+            }
+            if (invoice.Details.Count == 0)
+            {
+                var empty = table.AddRow();
+                empty.Cells[0].MergeRight = 6;
+                empty.Cells[0].AddParagraph("No invoice details");
+            }
+
+            var subtotal = invoice.Details.Sum(detail => detail.InvoiceQty * detail.Rate);
+            var debit = invoice.Details.Where(detail => detail.InvoiceQty > 0).Sum(detail => detail.DebitQty * detail.Rate);
+            var addLess = invoice.Charges.Sum(charge => (charge.AddLessType == "-" ? -1 : 1) * charge.Amount);
+            var calculated = subtotal - debit + addLess;
+            var totals = NewTable(section, 11.6, 2.4, 3.8);
+            AddTotalRow(totals, "Sub Total", "", Amount(subtotal));
+            AddTotalRow(totals, "Less : Debit Amount", "", $"−{Amount(debit)}");
+            foreach (var charge in invoice.Charges)
+            {
+                chargeMap.TryGetValue(charge.Charge_Id, out var chargeInfo);
+                AddTotalRow(totals, $"{(charge.AddLessType == "-" ? "Less" : "Add")} : {chargeInfo?.ChargeName ?? charge.Charge_Id.ToString()}",
+                    "", $"{(charge.AddLessType == "-" ? "−" : "")}{Amount(charge.Amount)}");
+            }
+            var grand = NewTable(section, 10.7, 7.1).AddRow();
+            grand.Format.Font.Bold = true;
+            grand.Cells[0].AddParagraph($"Grand Total   {invoice.Details.Sum(detail => detail.InvoiceQty).ToString("#,##0.###", India)}");
+            AddRight(grand.Cells[1], $"₹ {Amount(calculated)}");
+            NewTable(section, Width).AddRow().Cells[0].AddParagraph(AmountInWords(calculated));
+            if (Math.Abs(calculated - master.NetAmount) > 0.001m)
+                NewTable(section, Width).AddRow().Cells[0].AddParagraph($"Saved invoice total: ₹{Amount(master.NetAmount)} (differs from calculated total)");
+            AddNotesAndSignatures(section, new PurchaseMasterDTO {
+                Remarks = master.Remarks, PurchaseOrderTermsConditions = master.PurchaseOrderTermsConditions
+            }, company.Company_Name ?? "Company");
+            using var stream = new MemoryStream();
+            var renderer = new PdfDocumentRenderer { Document = document };
+            renderer.RenderDocument();
+            renderer.PdfDocument.Save(stream, false);
+            return stream.ToArray();
+        }
+
         private static Table NewTable(Section section, params double[] widths)
         {
             var table = section.AddTable();
