@@ -24,14 +24,25 @@ namespace Erp.Repository.Implementation.Production
             var outwards = await _dbContext.Outward.AsNoTracking()
                 .Where(outward => outward.DeletedAt == null)
                 .OrderByDescending(outward => outward.OutwardID)
-                .ToListAsync();
+                .Select(outward => new {
+                    Outward = outward,
+                    EmailStatus = _dbContext.EmailLogs.AsNoTracking()
+                        .Where(log => log.Document_Type == "Outward" && log.Document_Id == outward.Outward_Id
+                            && (!outward.Company_Id.HasValue || log.Company_Id == outward.Company_Id.Value))
+                        .OrderByDescending(log => log.CreatedAt).ThenByDescending(log => log.Id)
+                        .Select(log => log.Email_Status).FirstOrDefault()
+                }).ToListAsync();
 
-            var outwardIds = outwards.Select(outward => outward.Outward_Id).ToList();
+            var rows = outwards.Select(row => {
+                row.Outward.EmailStatus = row.EmailStatus;
+                return row.Outward;
+            }).ToList();
+            var outwardIds = rows.Select(outward => outward.Outward_Id).ToList();
             var details = await _dbContext.OutwardDetails.AsNoTracking()
                 .Where(detail => outwardIds.Contains(detail.Outward_Id) && detail.DeletedAt == null)
                 .ToListAsync();
             var detailsByOutward = details.ToLookup(detail => detail.Outward_Id);
-            var inwardIds = outwards.Select(outward => outward.Inward_Id).Distinct().ToList();
+            var inwardIds = rows.Select(outward => outward.Inward_Id).Distinct().ToList();
             var inwardNumbers = await _dbContext.InwardMaster.AsNoTracking()
                 .Where(inward => inwardIds.Contains(inward.Inward_Id))
                 .ToDictionaryAsync(inward => inward.Inward_Id, inward => inward.Inward_Number);
@@ -50,13 +61,13 @@ namespace Erp.Repository.Implementation.Production
                 detail.Color_Name = colorNames.GetValueOrDefault(detail.Color_ID);
                 detail.Size_Name = sizeNames.GetValueOrDefault(detail.Size_ID);
             }
-            foreach (var outward in outwards)
+            foreach (var outward in rows)
             {
                 outward.Details = detailsByOutward[outward.Outward_Id].ToList();
                 outward.Inward_Number = inwardNumbers.GetValueOrDefault(outward.Inward_Id);
             }
 
-            return outwards;
+            return rows;
         }
 
         public async Task<OutwardDTO> GetOutward(Guid outwardId)

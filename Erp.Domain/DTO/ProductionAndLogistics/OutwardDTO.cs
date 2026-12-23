@@ -26,6 +26,9 @@ namespace Erp.Domain.DTO.ProductionAndLogistics
         public string? Inward_Number { get; set; }
 
         [NotMapped]
+        public string? EmailStatus { get; set; }
+
+        [NotMapped]
         public List<OutwardDetailDTO> Details { get; set; } = new();
     }
 
