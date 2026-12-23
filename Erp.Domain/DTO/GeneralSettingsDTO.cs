@@ -13,6 +13,10 @@ namespace Erp.Domain.DTO
         public bool? ShowQuotationRemarks { get; set; }
         public bool EnableOutwardGatePassOnFirstPrint { get; set; }
         public bool? AmendQuantityBeforeOutward { get; set; }
+        public bool EnablePurchaseMail { get; set; }
+        public bool EnablePurchaseInvoiceMail { get; set; }
+        public bool EnableOutwardMail { get; set; }
+        public bool EnableInvoiceMail { get; set; }
         [Column(TypeName = "decimal(5,2)")]
         public decimal PurchaseReceiptExcessPerQty { get; set; }
         [Column(TypeName = "decimal(18,2)")]

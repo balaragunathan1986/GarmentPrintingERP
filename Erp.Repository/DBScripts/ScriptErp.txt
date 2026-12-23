@@ -2540,3 +2540,17 @@ ON [dbo].[Email_Log]
     [CreatedAt] DESC
 );
 GO
+
+
+ALTER TABLE GeneralSettings ADD
+    EnablePurchaseMail BIT NOT NULL
+        CONSTRAINT DF_GeneralSettings_EnablePurchaseMail DEFAULT 0,
+
+    EnablePurchaseInvoiceMail BIT NOT NULL
+        CONSTRAINT DF_GeneralSettings_EnablePurchaseInvoiceMail DEFAULT 0,
+
+    EnableOutwardMail BIT NOT NULL
+        CONSTRAINT DF_GeneralSettings_EnableOutwardMail DEFAULT 0,
+
+    EnableInvoiceMail BIT NOT NULL
+        CONSTRAINT DF_GeneralSettings_EnableInvoiceMail DEFAULT 0;

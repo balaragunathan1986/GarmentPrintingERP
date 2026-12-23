@@ -3,6 +3,10 @@ CREATE TABLE [dbo].[GeneralSettings](
 	[Id] [int] IDENTITY(1,1) NOT NULL,
 	[ShowQuotationRemarks] [bit] NULL,
 	[AmendQuantityBeforeOutward] [bit] NULL,
+	[EnablePurchaseMail] BIT NOT NULL CONSTRAINT [DF_GeneralSettings_EnablePurchaseMail] DEFAULT (0),
+	[EnablePurchaseInvoiceMail] BIT NOT NULL CONSTRAINT [DF_GeneralSettings_EnablePurchaseInvoiceMail] DEFAULT (0),
+	[EnableOutwardMail] BIT NOT NULL CONSTRAINT [DF_GeneralSettings_EnableOutwardMail] DEFAULT (0),
+	[EnableInvoiceMail] BIT NOT NULL CONSTRAINT [DF_GeneralSettings_EnableInvoiceMail] DEFAULT (0),
 	[PurchaseReceiptExcessPerQty] DECIMAL(5,2) NOT NULL DEFAULT (0),
 	[PurchaseReceiptExcessQty] DECIMAL(18,2) NOT NULL DEFAULT (0),
 PRIMARY KEY CLUSTERED

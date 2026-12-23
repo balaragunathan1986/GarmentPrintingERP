@@ -33,6 +33,10 @@ namespace Erp.Repository.Implementation.Setting
                 current.EnableCuttingPercentage = settings.EnableCuttingPercentage;
                 current.ShowQuotationRemarks = settings.ShowQuotationRemarks;
                 current.EnableOutwardGatePassOnFirstPrint = settings.EnableOutwardGatePassOnFirstPrint;
+                current.EnablePurchaseMail = settings.EnablePurchaseMail;
+                current.EnablePurchaseInvoiceMail = settings.EnablePurchaseInvoiceMail;
+                current.EnableOutwardMail = settings.EnableOutwardMail;
+                current.EnableInvoiceMail = settings.EnableInvoiceMail;
                 if (settings.AmendQuantityBeforeOutward.HasValue)
                     current.AmendQuantityBeforeOutward = settings.AmendQuantityBeforeOutward;
                 current.PurchaseReceiptExcessPerQty = settings.PurchaseReceiptExcessPerQty;
@@ -58,6 +62,10 @@ namespace Erp.Repository.Implementation.Setting
             existing.EnableCuttingPercentage = settings.EnableCuttingPercentage;
             existing.ShowQuotationRemarks = settings.ShowQuotationRemarks;
             existing.EnableOutwardGatePassOnFirstPrint = settings.EnableOutwardGatePassOnFirstPrint;
+            existing.EnablePurchaseMail = settings.EnablePurchaseMail;
+            existing.EnablePurchaseInvoiceMail = settings.EnablePurchaseInvoiceMail;
+            existing.EnableOutwardMail = settings.EnableOutwardMail;
+            existing.EnableInvoiceMail = settings.EnableInvoiceMail;
             if (settings.AmendQuantityBeforeOutward.HasValue)
                 existing.AmendQuantityBeforeOutward = settings.AmendQuantityBeforeOutward;
             existing.PurchaseReceiptExcessPerQty = settings.PurchaseReceiptExcessPerQty;
